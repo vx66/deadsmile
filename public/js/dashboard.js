@@ -10,6 +10,22 @@ createApp({
     
     const currentView = ref('articles');
     const articles = ref([]);
+    const pinnedArticle = computed(() => articles.value.find(article => article.pinned));
+    const pinBusy = ref(false);
+    const togglePin = async article => {
+      if (pinBusy.value) return;
+      if (!article.pinned && pinnedArticle.value && !confirm(`¿Sustituir «${pinnedArticle.value.title}» por «${article.title}» como destacado?`)) return;
+      pinBusy.value = true;
+      try {
+        const response = await fetch(`/api/articles/${article.id}/pin`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pinned: !article.pinned })
+        });
+        if (!response.ok) throw new Error();
+        await fetchArticles();
+      } catch { alert('No se pudo confirmar el cambio. Actualiza la lista.'); }
+      finally { pinBusy.value = false; }
+    };
     const categories = ref([]);
     
     const showArticleModal = ref(false);
@@ -197,6 +213,7 @@ createApp({
       if (article) {
         articleForm.value = {
           title: article.title,
+          pinned: article.pinned,
           subtitle: article.subtitle,
           excerpt: article.excerpt || '',
           content: article.content,
@@ -207,6 +224,7 @@ createApp({
       } else {
         articleForm.value = {
           title: '',
+          pinned: false,
           subtitle: '',
           excerpt: '',
           content: '',
@@ -218,7 +236,7 @@ createApp({
       original = JSON.stringify(articleForm.value);
       try {
         const draft = JSON.parse(localStorage.getItem(draftKey()));
-        if (draft && confirm('Restore the local draft? Cancel discards it.')) articleForm.value = draft;
+        if (draft && confirm('Restore the local draft? Cancel discards it.')) articleForm.value = { ...articleForm.value, ...draft };
       } catch { console.warn('Could not load local draft'); }
       showArticleModal.value = true;
     };
@@ -263,6 +281,9 @@ createApp({
       formData.append('content', articleForm.value.content);
       formData.append('category_id', articleForm.value.category_id);
       formData.append('date', articleForm.value.date);
+      if (articleForm.value.pinned !== Boolean(editingArticle.value?.pinned)) {
+        formData.append('pinned', String(articleForm.value.pinned));
+      }
       
       if (articleForm.value.image && typeof articleForm.value.image === 'string') {
         formData.append('existing_image', articleForm.value.image);
@@ -470,6 +491,7 @@ createApp({
       login,
       logout,
       currentView,
+      pinnedArticle, togglePin, pinBusy,
       links, linkForm, linkBusy, linkError, openLinks, resetLink, editLink, saveLink, deleteLink,
       articles,
       categories,

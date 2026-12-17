@@ -195,6 +195,33 @@ function resolveArticle(value) {
   return [];
 }
 
+const design = require('./design')(app, db, uploadsDir, requireAuth);
+
+function pinnedId() {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='featured_article'").get()) return null;
+  return db.prepare('SELECT article_id FROM featured_article WHERE slot=1').get()?.article_id ?? null;
+}
+
+function setPinned(id, pinned) {
+  if (pinned) {
+    db.exec(`CREATE TABLE IF NOT EXISTS featured_article (
+      slot INTEGER PRIMARY KEY CHECK (slot=1),
+      article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE
+    )`);
+    db.prepare('INSERT INTO featured_article VALUES (1, ?) ON CONFLICT(slot) DO UPDATE SET article_id=excluded.article_id').run(id);
+  } else if (pinnedId() === id) {
+    db.prepare('DELETE FROM featured_article WHERE article_id=?').run(id);
+  }
+}
+
+function prioritizePinned(articles) {
+  const id = pinnedId();
+  for (const article of articles) article.pinned = article.id === id;
+  const index = articles.findIndex(article => article.pinned);
+  if (index > 0) articles.unshift(...articles.splice(index, 1));
+  return articles;
+}
+
 // Public articles endpoint (no auth required)
 app.get('/api/articles/public', (req, res) => {
   const { category } = req.query;
@@ -210,7 +237,8 @@ app.get('/api/articles/public', (req, res) => {
     params.push(category);
   }
   sql += ' ORDER BY a.date DESC, a.created_at DESC';
-  const articles = db.prepare(sql).all(...params);
+  const articles = prioritizePinned(db.prepare(sql).all(...params));
+  if (articles[0]?.pinned) articles[0].feature = design.current().feature;
   const paths = articlePaths();
   res.json(articles.map(article => ({ ...article, slug: paths.get(article.id) })));
 });
@@ -236,7 +264,7 @@ app.get('/api/articles/public/:id', (req, res) => {
   if (!article) {
     return res.status(404).json({ error: 'Article not found' });
   }
-  res.json({ ...article, slug });
+  res.json({ ...article, slug, pinned: article.id === pinnedId() });
 });
 
 // Existing installations have no link table until the first admin save.
@@ -299,7 +327,7 @@ app.get('/api/articles', requireAuth, (req, res) => {
     LEFT JOIN categories c ON a.category_id = c.id 
     ORDER BY a.created_at DESC
   `).all();
-  res.json(articles);
+  res.json(prioritizePinned(articles));
 });
 
 // Get single article
@@ -314,39 +342,40 @@ app.get('/api/articles/:id', requireAuth, (req, res) => {
   if (!article) {
     return res.status(404).json({ error: 'Article not found' });
   }
-  res.json(article);
+  res.json({ ...article, pinned: article.id === pinnedId() });
 });
 
-// Create article
-app.post('/api/articles', requireAuth, receiveMedia, (req, res) => {
-  const { title, subtitle, excerpt, content, category_id, date } = req.body;
-  const image = req.file ? req.file.filename : null;
-  const articleDate = date || new Date().toISOString().split('T')[0];
-  
-  const result = db.prepare(`
-    INSERT INTO articles (title, subtitle, excerpt, content, category_id, image, date) 
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(title, subtitle, excerpt, content, category_id || null, image, articleDate);
-  
-  const article = db.prepare('SELECT * FROM articles WHERE id = ?').get(result.lastInsertRowid);
-  res.status(201).json(article);
+app.put('/api/articles/:id/pin', requireAuth, (req, res) => {
+  if (typeof req.body?.pinned !== 'boolean') return res.status(400).json({ error: 'Invalid pin state' });
+  const article = db.prepare('SELECT id FROM articles WHERE id=?').get(req.params.id);
+  if (!article) return res.status(404).json({ error: 'Article not found' });
+  setPinned(article.id, req.body.pinned);
+  res.sendStatus(204);
 });
 
-// Update article
+// Save content and pin in one transaction. Older clients can omit pinned.
+const saveArticle = db.transaction((req) => {
+  const { title, subtitle, excerpt, content, category_id, date, pinned } = req.body;
+  const existing = req.params.id && db.prepare('SELECT id, image FROM articles WHERE id=?').get(req.params.id);
+  if (req.params.id && !existing) return null;
+  const fields = [title, subtitle, excerpt, content, category_id || null, req.file?.filename ?? existing?.image ?? null,
+    date || new Date().toISOString().split('T')[0]];
+  let id = existing?.id;
+  if (existing) {
+    db.prepare(`UPDATE articles SET title=?, subtitle=?, excerpt=?, content=?, category_id=?, image=?, date=?,
+      updated_at=CURRENT_TIMESTAMP WHERE id=?`).run(...fields, id);
+  } else {
+    id = db.prepare(`INSERT INTO articles (title, subtitle, excerpt, content, category_id, image, date)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`).run(...fields).lastInsertRowid;
+  }
+  if (pinned !== undefined) setPinned(id, pinned === 'true' || pinned === true);
+  return { ...db.prepare('SELECT * FROM articles WHERE id=?').get(id), pinned: pinnedId() === id };
+});
+
+app.post('/api/articles', requireAuth, receiveMedia, (req, res) => res.status(201).json(saveArticle(req)));
 app.put('/api/articles/:id', requireAuth, receiveMedia, (req, res) => {
-  const { title, subtitle, excerpt, content, category_id, date } = req.body;
-  const existing = db.prepare('SELECT image FROM articles WHERE id = ?').get(req.params.id);
-  if (!existing) return res.status(404).json({ error: 'Article not found' });
-  const image = req.file ? req.file.filename : existing.image;
-  const articleDate = date || new Date().toISOString().split('T')[0];
-  
-  db.prepare(`
-    UPDATE articles 
-    SET title = ?, subtitle = ?, excerpt = ?, content = ?, category_id = ?, image = ?, date = ?, updated_at = CURRENT_TIMESTAMP 
-    WHERE id = ?
-  `).run(title, subtitle, excerpt, content, category_id || null, image, articleDate, req.params.id);
-  
-  const article = db.prepare('SELECT * FROM articles WHERE id = ?').get(req.params.id);
+  const article = saveArticle(req);
+  if (!article) return res.status(404).json({ error: 'Article not found' });
   res.json(article);
 });
 
@@ -429,8 +458,6 @@ app.get('/api/uploads', requireAuth, (req, res) => {
   res.json(files);
 });
 
-const usedInDesign = require('./design')(app, db, uploadsDir, requireAuth);
-
 // Delete uploaded media
 app.delete('/api/uploads/:filename', requireAuth, (req, res) => {
   const fname = path.basename(req.params.filename);
@@ -438,7 +465,7 @@ app.delete('/api/uploads/:filename', requireAuth, (req, res) => {
   if (fname !== req.params.filename || fname.startsWith('.') || !fs.existsSync(filePath) || !fs.lstatSync(filePath).isFile()) {
     return res.status(404).json({ error: 'File not found' });
   }
-  if (usedInDesign(fname) || db.prepare('SELECT 1 FROM articles WHERE image = ? OR instr(content, ?) LIMIT 1').get(fname, fname) ||
+  if (design.usedInDesign(fname) || db.prepare('SELECT 1 FROM articles WHERE image = ? OR instr(content, ?) LIMIT 1').get(fname, fname) ||
       db.prepare('SELECT 1 FROM about WHERE instr(content, ?)').get(fname)) {
     return res.status(409).json({ error: 'File is used by a published page' });
   }

@@ -285,8 +285,24 @@ html, body {
 .link-list a { color: #aaa; font-size: 12px; }
 .link-list a:hover { color: #fff; }
 
+.article-item.is-pinned { border-left: 3px solid #eee; background: #111; }
+.article-item .article-actions { flex-wrap: wrap; }
+.pin-badge { font-size: 11px; padding: 2px 7px; margin-right: 8px; background: #eee; color: #000; }
+.pin-choice { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid #444; margin-bottom: 18px; font-size: 14px; cursor: pointer; }
+.pin-choice input { width: 18px; height: 18px; accent-color: #fff; flex: none; }
+.pin-choice small { display: block; color: #bbb; overflow-wrap: anywhere; }
+
 /* Diseño */
 .design-panel { max-width: 1108px; margin: auto; }
+.design-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 24px; }
+.design-tabs button { flex: 1; cursor: pointer; background: #111; color: #ccc; font: inherit; font-size: 14px; padding: 12px; border: 1px solid #444; }
+.design-tabs button[aria-pressed=true] { color: #000; background: #fff; }
+.design-help { margin: 4px 0 18px; color: #bbb; font-size: 14px; }
+.design-panel details { border-top: 1px solid #333; padding: 12px 0; }
+.design-panel summary { cursor: pointer; font-size: 15px; }
+.design-panel details:last-of-type { margin-bottom: 12px; }
+.design-panel .feature-label input { width: 100%; color: #fff; background: #111; border: 1px solid #555; padding: 9px; margin-top: 6px; cursor: text; }
+.design-panel .feature { margin-bottom: 22px; }
 .design-panel fieldset { min-width: 0; padding: 16px; margin-bottom: 20px; border: 1px solid #333; }
 .design-panel legend { padding: 0 8px; font-size: 13px; letter-spacing: 1px; }
 .design-panel label { font-size: 13px; color: #eee; }

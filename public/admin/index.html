@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/dashboard.css">
   <link rel="stylesheet" href="/css/header.css">
+  <link rel="stylesheet" href="/css/featured.css">
   <script src="/js/vue.global.prod.js"></script>
   <script src="/js/marked.min.js"></script>
   <script src="/js/purify.min.js"></script>
@@ -79,7 +80,7 @@
       </div>
 
       <main class="main-content">
-        <design-panel v-if="currentView === 'design'"></design-panel>
+        <design-panel v-if="currentView === 'design'" :pinned="pinnedArticle"></design-panel>
         <div v-if="currentView === 'links'" class="view">
           <div class="view-header"><h1>LINK</h1></div>
           <form @submit.prevent="saveLink" class="link-editor">
@@ -118,13 +119,15 @@
           </div>
 
           <div class="articles-list">
-            <div v-for="article in articles" :key="article.id" class="article-item">
+            <div v-for="article in articles" :key="article.id" class="article-item" :class="{ 'is-pinned': article.pinned }">
               <div class="article-info">
+                <span v-if="article.pinned" class="pin-badge">★ FIJADO</span>
                 <span class="article-category">[{{ article.category_name || 'NONE' }}]</span>
                 <h3>{{ article.title }}</h3>
                 <p>{{ article.subtitle }}</p>
               </div>
               <div class="article-actions">
+                <button class="btn-edit" @click="togglePin(article)" :disabled="pinBusy">{{ article.pinned ? 'DESFIJAR' : 'FIJAR' }}</button>
                 <button @click="editArticle(article)" class="btn-edit">EDIT</button>
                 <button @click="deleteArticle(article.id)" class="btn-delete">DEL</button>
               </div>
@@ -232,6 +235,13 @@
               <input v-model="articleForm.date" type="date" required>
             </div>
           </div>
+          <label class="pin-choice">
+            <input type="checkbox" v-model="articleForm.pinned">
+            <span>Fijar como artículo destacado
+              <small v-if="pinnedArticle && !editingArticle?.pinned">Sustituirá a «{{ pinnedArticle.title }}» al guardar.</small>
+              <small v-else>Aparecerá primero en la portada y en su categoría.</small>
+            </span>
+          </label>
           <div class="form-group">
             <label>SUBTITLE</label>
             <input v-model="articleForm.subtitle" type="text">
@@ -329,9 +339,13 @@
         <a href="/" target="_blank" rel="noopener" class="btn-view">VER WEB ↗</a>
       </div>
       <p v-if="!config" role="status">{{ message || 'Cargando diseño…' }}</p>
-      <form v-else @submit.prevent="save">
-        <fieldset :disabled="busy">
-          <legend>01 / CABECERA</legend>
+      <form v-else @submit.prevent="save" @input="message = ''">
+        <nav class="design-tabs" aria-label="Personalizar diseño">
+          <button v-for="name in ['Cabecera','Destacado','Colores']" :key="name" type="button" :aria-pressed="tab === name" @click="tab = name">{{ name }}</button>
+        </nav>
+        <fieldset v-show="tab === 'Cabecera'" :disabled="busy">
+          <legend>Logo y fondo</legend>
+          <p class="design-help">Elige tus imágenes y ajusta la cabecera. La capa de color cubre solo el fondo: 0 % lo deja visible y 100 % lo tapa.</p>
           <div class="design-preview" :style="preview">
             <div class="logo-container">
               <img class="site-logo" :src="source('logo') || '/img/logo.png'" alt="Vista previa del logo">
@@ -359,23 +373,52 @@
             <label class="design-color">Capa de color <input type="color" v-model="form.overlay">{{ form.overlay }}</label>
           </div>
         </fieldset>
-        <fieldset :disabled="busy">
-          <legend>02 / COLORES DE TEXTO</legend>
-          <div class="design-palette">
-            <label v-for="([label], key) in config.palette" :key="key" class="design-color">
-              <input type="color" v-model="form[key]">{{ label }} <span>{{ form[key] }}</span>
+        <fieldset v-show="tab === 'Destacado'" :disabled="busy">
+          <legend>Artículo destacado</legend>
+          <p class="design-help">{{ pinned ? 'Vista previa del artículo fijado.' : 'Vista de ejemplo. Para publicar una tarjeta, abre Articles y pulsa Fijar.' }}</p>
+          <featured-card :article="pinned || sample" :appearance="form.feature" preview></featured-card>
+          <div class="design-controls">
+            <label class="feature-label">Texto de la etiqueta
+              <input type="text" maxlength="32" v-model="form.feature.label" placeholder="Destacado">
+            </label>
+            <label>Tamaño del título <output>{{ form.feature.titleSize }} px</output>
+              <input type="range" min="20" max="42" v-model.number="form.feature.titleSize">
+              <small>20–42 px · Se adapta a pantallas pequeñas.</small>
             </label>
           </div>
+          <div class="design-controls">
+            <label><input type="checkbox" v-model="form.feature.showImage"> Mostrar imagen de portada</label>
+            <label><input type="checkbox" v-model="form.feature.showExcerpt"> Mostrar resumen o subtítulo</label>
+          </div>
+          <div class="design-palette feature-colors">
+            <label v-for="(label,key) in featureColors" :key="key" class="design-color">
+              <input type="color" v-model="form.feature[key]">{{ label }} <span>{{ form.feature[key] }}</span>
+            </label>
+          </div>
+          <button type="button" class="btn-edit" @click="form.feature = { ...config.defaults.feature }; message = ''">Restablecer tarjeta</button>
+        </fieldset>
+        <fieldset v-show="tab === 'Colores'" :disabled="busy">
+          <legend>Colores de la web</legend>
+          <p class="design-help">Abre un grupo y pulsa una muestra para cambiar el color. Los colores del artículo fijado se ajustan en Destacado.</p>
+          <details v-for="(keys, group) in colorGroups" :key="group" :open="group === 'Portada y listados'">
+            <summary>{{ group }}</summary>
+            <div class="design-palette">
+              <label v-for="key in keys" :key="key" class="design-color">
+                <input type="color" v-model="form[key]">{{ config.palette[key][0] }} <span>{{ form[key] }}</span>
+              </label>
+            </div>
+          </details>
           <button type="button" class="btn-edit" @click="resetColors">Restablecer colores</button>
         </fieldset>
         <div class="design-save">
-          <span role="status" aria-live="polite">{{ message }}</span>
+          <span role="status" aria-live="polite">{{ message || (dirty ? 'Cambios sin guardar' : 'Vista previa · Guarda para publicar') }}</span>
           <button type="button" class="btn-edit" @click="reset" :disabled="busy">DESCARTAR</button>
           <button class="btn-save" :disabled="busy">{{ busy ? 'GUARDANDO…' : 'GUARDAR DISEÑO' }}</button>
         </div>
       </form>
     </section>
   </template>
+  <script src="/js/featured-card.js"></script>
   <script src="/js/design-panel.js"></script>
   <script src="/js/dashboard.js"></script>
 </body>

@@ -38,6 +38,9 @@ test('isolated admin, public routes, uploads and restart guard', async t => {
     assert.equal((await get(route)).status, 404, route);
   }
   assert.equal((await get('/api/uploads')).status, 401);
+  const pin = (id, pinned) => get(`/api/articles/${id}/pin`, { method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ pinned }) });
+  assert.equal((await pin(1, true)).status, 401);
   assert.equal((await get('/api/design')).status, 401);
   assert.equal((await get('/api/design', {method:'PUT'})).status, 401);
   const publicLinks = async () => (await fetch(url + '/api/links')).json();
@@ -103,9 +106,28 @@ test('isolated admin, public routes, uploads and restart guard', async t => {
     assert.equal((await (await get('/api/articles/public/' + slug)).json()).id, id);
   }
   assert.equal((await get('/api/uploads/' + filename, {method:'DELETE'})).status, 409);
+  const featuredForm = new FormData();
+  featuredForm.append('title', 'Older pinned post');
+  featuredForm.append('date', '2000-01-01');
+  featuredForm.append('category_id', '1');
+  featuredForm.append('pinned', 'true');
+  const featured = await (await get('/api/articles', {method:'POST', body:featuredForm})).json();
+  const publicList = async (query = '') => (await get('/api/articles/public' + query)).json();
+  assert.equal((await publicList())[0].id, featured.id);
+  assert.equal((await publicList('?category=articles'))[0].pinned, true);
+  assert.equal((await publicList('?category=blog')).length, 0);
+  assert.equal((await pin(1, true)).status, 204);
+  assert.deepEqual((await publicList()).filter(a => a.pinned).map(a => a.id), [1]);
+  assert.equal((await pin(1, false)).status, 204);
+  assert.ok(!(await publicList()).some(a => a.pinned));
+  assert.equal((await get(`/api/articles/${featured.id}`, {method:'PUT', body:featuredForm})).status, 200);
+  assert.equal((await publicList())[0].id, featured.id);
   process.env.REQUIRE_EXISTING_DATABASE = 'true';
   const restart = checkStartup();
   assert.equal(restart.status, 0, restart.stderr.toString());
+  assert.equal((await publicList())[0].id, featured.id);
+  assert.equal((await get(`/api/articles/${featured.id}`, {method:'DELETE'})).status, 200);
+  assert.ok(!(await publicList()).some(a => a.pinned));
   assert.deepEqual((await (await get('/api/design')).json()).settings, saved);
   assert.equal((await saveDesign({})).status, 200);
   assert.equal((await get('/uploads/' + saved.logo)).status, 200);

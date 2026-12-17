@@ -27,7 +27,11 @@ const palette = {
   quote: ['Citas', '#cccccc'], deleted: ['Tachado', '#888888'],
   code: ['Código en línea', '#ffd15a'], block: ['Bloques de código', '#a8ff5a'], status: ['Avisos', '#666666']
 };
-const defaults = { overlay: '#000000', logo: null, background: null };
+const featureDefaults = {
+  label: 'Destacado', accent: '#eeeeee', background: '#101010', title: '#ffffff',
+  summary: '#cccccc', titleSize: 28, showImage: true, showExcerpt: true
+};
+const defaults = { overlay: '#000000', logo: null, background: null, feature: featureDefaults };
 for (const [key, range] of Object.entries(ranges)) defaults[key] = range.initial;
 for (const [key, [, color]] of Object.entries(palette)) defaults[key] = color;
 
@@ -57,7 +61,8 @@ module.exports = function registerDesign(app, db, uploadsDir, requireAuth) {
   function current() {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='site_design'").get()) return defaults;
     const row = db.prepare('SELECT settings FROM site_design WHERE id=1').get();
-    return { ...defaults, ...JSON.parse(row?.settings || '{}') };
+    const stored = JSON.parse(row?.settings || '{}');
+    return { ...defaults, ...stored, feature: { ...featureDefaults, ...stored.feature } };
   }
 
   app.get('/api/design', requireAuth, (req, res) => {
@@ -97,6 +102,18 @@ module.exports = function registerDesign(app, db, uploadsDir, requireAuth) {
         if (typeof input[key] !== 'string' || !/^#[a-f0-9]{6}$/i.test(input[key])) invalid('Color no válido.');
         settings[key] = input[key];
       }
+      const feature = input.feature ?? current().feature;
+      if (typeof feature.label !== 'string' || !feature.label.trim() || feature.label.length > 32 ||
+          !Number.isInteger(feature.titleSize) || feature.titleSize < 20 || feature.titleSize > 42 ||
+          typeof feature.showImage !== 'boolean' || typeof feature.showExcerpt !== 'boolean') {
+        invalid('Revisa la etiqueta y el tamaño del título destacado.');
+      }
+      settings.feature = { label: feature.label.trim(), titleSize: feature.titleSize,
+        showImage: feature.showImage, showExcerpt: feature.showExcerpt };
+      for (const key of ['accent', 'background', 'title', 'summary']) {
+        if (typeof feature[key] !== 'string' || !/^#[a-f0-9]{6}$/i.test(feature[key])) invalid('Color no válido.');
+        settings.feature[key] = feature[key];
+      }
       for (const [key, rule] of Object.entries(images)) {
         const file = req.files?.[key]?.[0];
         if (file) settings[key] = await validateImage(file, rule);
@@ -122,8 +139,9 @@ module.exports = function registerDesign(app, db, uploadsDir, requireAuth) {
     }
   }));
 
-  return filename => {
+  function usedInDesign(filename) {
     const { logo, background } = current();
     return filename === logo || filename === background;
-  };
+  }
+  return { current, usedInDesign };
 };

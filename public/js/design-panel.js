@@ -1,5 +1,7 @@
 const DesignPanel = {
   template: '#design-template',
+  components: { FeaturedCard },
+  props: { pinned: Object },
   setup() {
     const { ref, computed, onMounted, onUnmounted } = Vue;
     const config = ref(null);
@@ -8,6 +10,20 @@ const DesignPanel = {
     const message = ref('');
     const files = ref({});
     const previews = ref({});
+    const tab = ref('Cabecera');
+    const sample = {
+      title: 'Anatomía de una señal', category_name: 'Research', image: null,
+      excerpt: 'Así aparecerá tu resumen en la portada. Si el artículo tiene una imagen de portada, también podrás mostrarla aquí.'
+    };
+    const colorGroups = {
+      'Portada y listados': ['title', 'subtitle', 'excerpt', 'tag', 'date', 'status'],
+      'Navegación y botones': ['menu', 'active', 'terminal', 'footer', 'buttons', 'action'],
+      'Lectura y enlaces': ['text', 'link', 'hover', 'h1', 'h2', 'h3'],
+      'Formato y código': ['strong', 'emphasis', 'quote', 'deleted', 'code', 'block']
+    };
+    const featureColors = { accent: 'Etiqueta y borde', background: 'Fondo', title: 'Título', summary: 'Resumen y fecha' };
+    const dirty = computed(() => !!config.value && (Object.keys(files.value).length > 0 ||
+      JSON.stringify(form.value) !== JSON.stringify(config.value.settings)));
 
     const source = key => previews.value[key] || (form.value[key] ? '/uploads/' + form.value[key] : '');
     const preview = computed(() => {
@@ -35,7 +51,7 @@ const DesignPanel = {
     }
     function reset() {
       for (const key of Object.keys(previews.value)) clearImage(key);
-      form.value = { ...config.value.settings };
+      form.value = { ...config.value.settings, feature: { ...config.value.settings.feature } };
       message.value = '';
     }
     function resetColors() {
@@ -100,6 +116,7 @@ const DesignPanel = {
       } catch { message.value = 'No se pudo cargar el diseño. Comprueba la sesión.'; }
     });
     onUnmounted(() => Object.keys(previews.value).forEach(release));
-    return { config, form, message, busy, preview, source, choose, clearImage, reset, resetColors, save };
+    return { config, form, message, busy, preview, source, choose, clearImage, reset, resetColors, save,
+      tab, sample, colorGroups, featureColors, dirty };
   }
 };
