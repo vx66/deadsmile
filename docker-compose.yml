@@ -13,6 +13,10 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3000
+      - ADMIN_USERNAME=${ADMIN_USERNAME:?Configure ADMIN_USERNAME}
+      - ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH:?Configure ADMIN_PASSWORD_HASH}
+      - SESSION_SECRET=${SESSION_SECRET:?Configure SESSION_SECRET}
+      - TRUSTED_PROXY=${TRUSTED_PROXY:?Configure trusted proxy IP or CIDR}
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
       interval: 30s

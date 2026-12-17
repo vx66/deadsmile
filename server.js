@@ -1,22 +1,29 @@
 const express = require('express');
-const session = require('express-session');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const Database = require('better-sqlite3');
-const cors = require('cors');
+const { configureSecurity } = require('./security');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const production = process.env.NODE_ENV === 'production';
+app.use(express.json({ limit: '1mb' }));
+configureSecurity(app, production, PORT);
+const root = process.env.NODE_ENV === 'test' ? path.resolve(process.env.TEST_ROOT) : __dirname;
 
 // Ensure data directory exists
-const dataDir = path.join(__dirname, 'data');
+const dataDir = path.join(root, 'data');
+const requireExisting = production || process.env.REQUIRE_EXISTING_DATABASE === 'true';
+if (requireExisting && !fs.existsSync(path.join(dataDir, 'database.db'))) {
+  throw new Error('Missing database.db: verify the persistent data volume');
+}
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
 
 // Ensure uploads directory exists
-const uploadsDir = path.join(__dirname, 'uploads');
+const uploadsDir = path.join(root, 'uploads');
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
@@ -24,16 +31,18 @@ if (!fs.existsSync(uploadsDir)) {
 // Database setup - use data directory for persistence
 const dbFile = path.join(dataDir, 'database.db');
 
-// Safety backup: keep last known-good DB before opening this session
-if (fs.existsSync(dbFile)) {
-  try {
-    fs.copyFileSync(dbFile, path.join(dataDir, 'database.backup.db'));
-  } catch (e) {
-    console.error('[backup] No se pudo copiar database.db a database.backup.db:', e.message);
-  }
+const db = new Database(dbFile, { fileMustExist: requireExisting });
+if (requireExisting) {
+  if (db.pragma('quick_check', { simple: true }) !== 'ok') throw new Error('SQLite integrity check failed');
+  db.prepare('SELECT date, excerpt FROM articles LIMIT 0').all();
+  db.prepare('SELECT visible, position FROM categories LIMIT 0').all();
+  db.prepare('SELECT content FROM about LIMIT 0').all();
+  for (const dir of [dataDir, uploadsDir]) fs.accessSync(dir, fs.constants.W_OK);
+} else {
+  initializeDevelopmentDatabase();
 }
 
-const db = new Database(dbFile);
+function initializeDevelopmentDatabase() {
 db.pragma('journal_mode = WAL');
 
 // Create tables
@@ -91,16 +100,7 @@ if (aboutCount.count === 0) {
   );
 }
 
-// Middleware
-app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-app.use(session({
-  secret: 'deadsmile-secret-key-2026',
-  resave: false,
-  saveUninitialized: false,
-  cookie: { maxAge: 24 * 60 * 60 * 1000 }
-}));
+}
 
 // Auth middleware
 const requireAuth = (req, res, next) => {
@@ -109,29 +109,6 @@ const requireAuth = (req, res, next) => {
   }
   res.status(401).json({ error: 'Unauthorized' });
 };
-
-// Login credentials
-const USERS = {
-  xergno: 'simbionte666'
-};
-
-// Login route
-app.post('/api/login', (req, res) => {
-  const { username, password } = req.body;
-  if (USERS[username] && USERS[username] === password) {
-    req.session.authenticated = true;
-    req.session.username = username;
-    res.json({ success: true, username });
-  } else {
-    res.status(401).json({ error: 'Invalid credentials' });
-  }
-});
-
-// Logout route
-app.post('/api/logout', (req, res) => {
-  req.session.destroy();
-  res.json({ success: true });
-});
 
 // Check auth status
 app.get('/api/auth', (req, res) => {
@@ -146,8 +123,12 @@ app.get('/api/auth', (req, res) => {
 app.use('/img', express.static(path.join(__dirname, 'img')));
 app.use('/css', express.static(path.join(__dirname, 'css')));
 app.use('/js', express.static(path.join(__dirname, 'public', 'js')));
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
-app.use(express.static(__dirname));
+app.use('/uploads', (req, res, next) => {
+  res.set('Content-Security-Policy', "default-src 'none'; sandbox");
+  next();
+}, express.static(uploadsDir));
+app.get('/style.css', (req, res) => res.sendFile(path.join(__dirname, 'style.css')));
+app.get('/js/purify.min.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules/dompurify/dist/purify.min.js')));
 
 // Serve Vue dashboard from public folder
 app.use('/admin', express.static(path.join(__dirname, 'public', 'admin')));
@@ -158,35 +139,61 @@ app.get('/admin/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin', 'index.html'));
 });
 
-// File upload configuration
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, 'uploads/');
-  },
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, uniqueSuffix + path.extname(file.originalname));
-  }
-});
-
-const upload = multer({ 
-  storage: storage,
-  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB limit
-  fileFilter: (req, file, cb) => {
-    const allowedTypes = /jpeg|jpg|png|gif|webp|svg|mp4|webm|ogg|mp3|wav/;
-    const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
-    const mimetype = /^(image|video|audio)\//.test(file.mimetype);
-    if (extname && mimetype) {
-      return cb(null, true);
-    }
-    cb(new Error('Only image, video and audio files are allowed'));
-  }
-});
+const { randomUUID } = require('node:crypto');
+const formats = new Map([
+  ['jpg', ['image/jpeg', 10]], ['jpeg', ['image/jpeg', 10]], ['png', ['image/png', 10]],
+  ['webp', ['image/webp', 10]], ['gif', ['image/gif', 20]], ['mp4', ['video/mp4', 50]],
+  ['webm', ['video/webm', 50]], ['mp3', ['audio/mpeg', 30]], ['ogg', ['audio/ogg', 30]], ['wav', ['audio/wav', 30]]
+]);
+const parseMedia = multer({ limits: { fileSize: 50 * 1024 * 1024, files: 1, fields: 10 } }).single('image');
+function receiveMedia(req, res, next) {
+  parseMedia(req, res, async err => {
+    if (err) return next(err);
+    if (!req.file) return next();
+    const { buffer, originalname, mimetype, size } = req.file;
+    const ext = path.extname(originalname).slice(1).toLowerCase();
+    const [mime, limit] = formats.get(ext) || [];
+    const invalid = () => res.status(400).json({ error: 'Invalid media format or size' });
+    if (!mime || mime !== mimetype || size > limit * 1024 * 1024 ||
+        (req.path !== '/api/upload' && !mime.startsWith('image/'))) return invalid();
+    try {
+      const { fileTypeFromBuffer } = await import('file-type');
+      const type = await fileTypeFromBuffer(buffer).catch(() => null);
+      if (!type || (type.mime !== mime && !(ext === 'ogg' && type.ext === 'opus'))) return invalid();
+      req.file.filename = `${randomUUID()}.${ext}`;
+      await fs.promises.writeFile(path.join(uploadsDir, req.file.filename), buffer, { flag: 'wx' });
+      next();
+    } catch (error) { next(error); }
+  });
+}
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
+
+// Derive the same URLs across all categories without migrating existing articles.
+function articlePaths() {
+  const paths = new Map();
+  const seen = new Set();
+  for (const { id, title } of db.prepare('SELECT id, title FROM articles ORDER BY id').iterate()) {
+    let base = title.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '')
+      .replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+    base = Array.from(base).slice(0, 100).join('').replace(/-$/, '');
+    if (/^\d+$/.test(base)) base = 'articulo-' + base;
+    const slug = !base || seen.has(base) ? `${base || 'articulo'}--${id}` : base;
+    seen.add(slug);
+    paths.set(id, slug);
+  }
+  return paths;
+}
+
+function resolveArticle(value) {
+  const paths = articlePaths();
+  if (/^\d+$/.test(value)) return [Number(value), paths.get(Number(value))];
+  for (const entry of paths) if (entry[1] === value) return entry;
+  return [];
+}
 
 // Public articles endpoint (no auth required)
 app.get('/api/articles/public', (req, res) => {
@@ -204,7 +211,8 @@ app.get('/api/articles/public', (req, res) => {
   }
   sql += ' ORDER BY a.date DESC, a.created_at DESC';
   const articles = db.prepare(sql).all(...params);
-  res.json(articles);
+  const paths = articlePaths();
+  res.json(articles.map(article => ({ ...article, slug: paths.get(article.id) })));
 });
 
 // Public categories for menu (visible only, ordered)
@@ -215,18 +223,20 @@ app.get('/api/categories/public', (req, res) => {
 
 // Public single article endpoint
 app.get('/api/articles/public/:id', (req, res) => {
+  const [id, slug] = resolveArticle(req.params.id);
+  if (!slug) return res.status(404).json({ error: 'Article not found' });
   const article = db.prepare(`
     SELECT a.id, a.title, a.subtitle, a.excerpt, a.content, a.image, a.date, a.created_at,
            c.name as category_name, c.slug as category_slug 
     FROM articles a 
     LEFT JOIN categories c ON a.category_id = c.id 
     WHERE a.id = ?
-  `).get(req.params.id);
+  `).get(id);
   
   if (!article) {
     return res.status(404).json({ error: 'Article not found' });
   }
-  res.json(article);
+  res.json({ ...article, slug });
 });
 
 // Public about page endpoint
@@ -267,7 +277,7 @@ app.get('/api/articles/:id', requireAuth, (req, res) => {
 });
 
 // Create article
-app.post('/api/articles', requireAuth, upload.single('image'), (req, res) => {
+app.post('/api/articles', requireAuth, receiveMedia, (req, res) => {
   const { title, subtitle, excerpt, content, category_id, date } = req.body;
   const image = req.file ? req.file.filename : null;
   const articleDate = date || new Date().toISOString().split('T')[0];
@@ -275,23 +285,25 @@ app.post('/api/articles', requireAuth, upload.single('image'), (req, res) => {
   const result = db.prepare(`
     INSERT INTO articles (title, subtitle, excerpt, content, category_id, image, date) 
     VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(title, subtitle, excerpt, content, category_id, image, articleDate);
+  `).run(title, subtitle, excerpt, content, category_id || null, image, articleDate);
   
   const article = db.prepare('SELECT * FROM articles WHERE id = ?').get(result.lastInsertRowid);
   res.status(201).json(article);
 });
 
 // Update article
-app.put('/api/articles/:id', requireAuth, upload.single('image'), (req, res) => {
+app.put('/api/articles/:id', requireAuth, receiveMedia, (req, res) => {
   const { title, subtitle, excerpt, content, category_id, date } = req.body;
-  const image = req.file ? req.file.filename : req.body.existing_image;
+  const existing = db.prepare('SELECT image FROM articles WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Article not found' });
+  const image = req.file ? req.file.filename : existing.image;
   const articleDate = date || new Date().toISOString().split('T')[0];
   
   db.prepare(`
     UPDATE articles 
     SET title = ?, subtitle = ?, excerpt = ?, content = ?, category_id = ?, image = ?, date = ?, updated_at = CURRENT_TIMESTAMP 
     WHERE id = ?
-  `).run(title, subtitle, excerpt, content, category_id, image, articleDate, req.params.id);
+  `).run(title, subtitle, excerpt, content, category_id || null, image, articleDate, req.params.id);
   
   const article = db.prepare('SELECT * FROM articles WHERE id = ?').get(req.params.id);
   res.json(article);
@@ -349,7 +361,7 @@ app.delete('/api/categories/:id', requireAuth, (req, res) => {
 });
 
 // Upload image / media
-app.post('/api/upload', requireAuth, upload.single('image'), (req, res) => {
+app.post('/api/upload', requireAuth, receiveMedia, (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'No file uploaded' });
   }
@@ -359,13 +371,15 @@ app.post('/api/upload', requireAuth, upload.single('image'), (req, res) => {
 // List uploaded media
 app.get('/api/uploads', requireAuth, (req, res) => {
   const files = fs.readdirSync(uploadsDir)
-    .filter(f => f !== '.gitkeep')
+    .filter(f => !f.startsWith('.') && fs.lstatSync(path.join(uploadsDir, f)).isFile())
     .map(f => {
       const stat = fs.statSync(path.join(uploadsDir, f));
+      const url = `/uploads/${encodeURIComponent(f)}`;
+      const tag = /\.(mp4|webm)$/i.test(f) ? 'video' : /\.(mp3|wav|ogg)$/i.test(f) ? 'audio' : null;
       return {
         filename: f,
-        url: `/uploads/${f}`,
-        markdown: `![${path.parse(f).name}](/uploads/${f})`,
+        url,
+        markdown: tag ? `\n\n<${tag} controls src="${url}"></${tag}>\n\n` : `![](${url})`,
         size: stat.size,
         modified: stat.mtime
       };
@@ -378,23 +392,30 @@ app.get('/api/uploads', requireAuth, (req, res) => {
 app.delete('/api/uploads/:filename', requireAuth, (req, res) => {
   const fname = path.basename(req.params.filename);
   const filePath = path.join(uploadsDir, fname);
-  if (!fs.existsSync(filePath)) {
+  if (fname !== req.params.filename || fname.startsWith('.') || !fs.existsSync(filePath) || !fs.lstatSync(filePath).isFile()) {
     return res.status(404).json({ error: 'File not found' });
+  }
+  if (db.prepare('SELECT 1 FROM articles WHERE image = ? OR instr(content, ?) LIMIT 1').get(fname, fname) ||
+      db.prepare('SELECT 1 FROM about WHERE instr(content, ?)').get(fname)) {
+    return res.status(409).json({ error: 'File is used by a published page' });
   }
   fs.unlinkSync(filePath);
   res.json({ message: 'Deleted' });
 });
 
 // Serve public pages (preserve existing design)
-app.get('/', (req, res) => {
+app.get(['/', '/index.html'], (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
-app.get('/article/:id', (req, res) => {
+app.get('/article/:slug', (req, res) => {
+  const [, slug] = resolveArticle(req.params.slug);
+  if (!slug) return res.status(404).send('Article not found');
+  if (slug !== req.params.slug) return res.redirect(302, '/article/' + encodeURIComponent(slug));
   res.sendFile(path.join(__dirname, 'article.html'));
 });
 
-app.get('/about', (req, res) => {
+app.get(['/about', '/about.html'], (req, res) => {
   res.sendFile(path.join(__dirname, 'about.html'));
 });
 
@@ -402,8 +423,15 @@ app.get('/category/:slug', (req, res) => {
   res.sendFile(path.join(__dirname, 'category.html'));
 });
 
-// Start server
-app.listen(PORT, () => {
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err instanceof multer.MulterError ? 400 : err.status || 500;
+  console.error('Request failed', status, err.code || err.name);
+  res.status(status).json({ error: 'Request failed' });
+});
+
+module.exports = { app, db };
+if (require.main === module) app.listen(PORT, () => {
   console.log(`Dead Smile Labs server running on http://localhost:${PORT}`);
   console.log(`Dashboard: http://localhost:${PORT}/admin`);
 });

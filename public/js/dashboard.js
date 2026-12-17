@@ -1,4 +1,4 @@
-const { createApp, ref, computed, onMounted } = Vue;
+const { createApp, ref, computed, onMounted, watch } = Vue;
 
 createApp({
   setup() {
@@ -44,14 +44,14 @@ createApp({
     // Markdown renderer
     const renderedContent = computed(() => {
       if (articleForm.value.content) {
-        return marked.parse(articleForm.value.content);
+        return renderSafeMarkdown(articleForm.value.content);
       }
       return '<p class="preview-empty">Nothing to preview</p>';
     });
 
     const renderedAbout = computed(() => {
       if (aboutForm.value.content) {
-        return marked.parse(aboutForm.value.content);
+        return renderSafeMarkdown(aboutForm.value.content);
       }
       return '<p class="preview-empty">Nothing to preview</p>';
     });
@@ -126,6 +126,21 @@ createApp({
     };
 
     // Article CRUD
+    const saving = ref(false);
+    const draftKey = () => 'deadsmile:draft:' + (editingArticle.value?.id || 'new');
+    let original = '';
+    const dirty = () => showArticleModal.value && (JSON.stringify(articleForm.value) !== original ||
+      document.getElementById('article-cover')?.files.length);
+    watch(articleForm, form => {
+      if (!showArticleModal.value) return;
+      try {
+        if (JSON.stringify(form) === original) localStorage.removeItem(draftKey());
+        else localStorage.setItem(draftKey(), JSON.stringify(form));
+      } catch { console.warn('Browser draft storage unavailable'); }
+    }, { deep: true });
+    window.addEventListener('beforeunload', event => {
+      if (dirty()) { event.preventDefault(); event.returnValue = ''; }
+    });
     const openArticleModal = (article = null) => {
       editorTab.value = 'write';
       editingArticle.value = article;
@@ -152,10 +167,16 @@ createApp({
           date: new Date().toISOString().split('T')[0]
         };
       }
+      original = JSON.stringify(articleForm.value);
+      try {
+        const draft = JSON.parse(localStorage.getItem(draftKey()));
+        if (draft && confirm('Restore the local draft? Cancel discards it.')) articleForm.value = draft;
+      } catch { console.warn('Could not load local draft'); }
       showArticleModal.value = true;
     };
 
     const closeArticleModal = () => {
+      try { localStorage.removeItem(draftKey()); } catch { /* storage disabled */ }
       showArticleModal.value = false;
       editingArticle.value = null;
       mediaView.value = false;
@@ -185,24 +206,8 @@ createApp({
       }
     };
 
-    const handleImageUpload = (event) => {
-      const file = event.target.files[0];
-      if (file) {
-        const formData = new FormData();
-        formData.append('image', file);
-        
-        fetch('/api/upload', {
-          method: 'POST',
-          body: formData
-        })
-        .then(res => res.json())
-        .then(data => {
-          articleForm.value.image = data.filename;
-        });
-      }
-    };
-
     const saveArticle = async () => {
+      if (saving.value) return;
       const formData = new FormData();
       formData.append('title', articleForm.value.title);
       formData.append('subtitle', articleForm.value.subtitle);
@@ -215,7 +220,7 @@ createApp({
         formData.append('existing_image', articleForm.value.image);
       }
 
-      const fileInput = document.querySelector('input[type="file"]');
+      const fileInput = document.getElementById('article-cover');
       if (fileInput && fileInput.files[0]) {
         formData.append('image', fileInput.files[0]);
       }
@@ -226,12 +231,19 @@ createApp({
       
       const method = editingArticle.value ? 'PUT' : 'POST';
 
-      await fetch(url, {
-        method: method,
-        body: formData
-      });
-
-      closeArticleModal();
+      saving.value = true;
+      try {
+        const response = await fetch(url, { method, body: formData });
+        if (response.status === 401) {
+          alert('Session expired. Sign in again in another tab, then retry SAVE.');
+          return;
+        }
+        if (!response.ok || !(await response.json()).id) throw new Error();
+        closeArticleModal();
+      } catch {
+        alert('Save not confirmed. Your text is still here. Check the connection and cover format or size.');
+        return;
+      } finally { saving.value = false; }
       fetchArticles();
     };
 
@@ -314,11 +326,12 @@ createApp({
     };
 
     const saveAbout = async () => {
-      await fetch('/api/about', {
+      const response = await fetch('/api/about', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: aboutForm.value.content })
       });
+      if (!response.ok) return alert('About could not be saved.');
       aboutTab.value = 'preview';
     };
 
@@ -390,7 +403,8 @@ createApp({
 
     const deleteMedia = async (item) => {
       if (confirm('Delete this file?')) {
-        await fetch('/api/uploads/' + encodeURIComponent(item.filename), { method: 'DELETE' });
+        const response = await fetch('/api/uploads/' + encodeURIComponent(item.filename), { method: 'DELETE' });
+        if (!response.ok) return alert(response.status === 409 ? 'File is used by a published page.' : 'Delete failed.');
         fetchMedia();
       }
     };
@@ -440,7 +454,7 @@ createApp({
       openArticleModal,
       closeArticleModal,
       cancelArticleModal,
-      handleImageUpload,
+      saving,
       saveArticle,
       editArticle,
       deleteArticle,

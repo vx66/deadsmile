@@ -10,6 +10,8 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
   <script src="/js/marked.min.js"></script>
+  <script src="/js/purify.min.js"></script>
+  <script src="/js/markdown.js"></script>
 </head>
 <body>
 
@@ -84,18 +86,19 @@ createApp({
 
     const renderMarkdown = (content) => {
       if (!content) return '';
-      return marked.parse(content);
+      return renderSafeMarkdown(content);
     };
 
     const fetchArticle = async () => {
       const pathParts = window.location.pathname.split('/');
-      const id = pathParts[pathParts.length - 1];
+      const slug = pathParts.filter(Boolean).pop();
       
       try {
-        const res = await fetch('/api/articles/public/' + id);
+        const res = await fetch('/api/articles/public/' + slug);
         if (!res.ok) throw new Error('Article not found');
         article.value = await res.json();
-        document.getElementById('article-id').textContent = id;
+        document.title = article.value.title + ' | DEAD SMILE';
+        document.getElementById('article-id').textContent = article.value.slug;
       } catch (e) {
         error.value = 'Article not found';
       }

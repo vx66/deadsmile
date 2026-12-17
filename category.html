@@ -46,7 +46,7 @@
         <p class="post-subtitle">{{ article.subtitle }}</p>
         <div class="post-expandable" :id="'post-' + article.id">
           <p class="post-excerpt">{{ article.excerpt }}</p>
-          <a :href="'/article/' + article.id" class="read-more">Read more →</a>
+          <a :href="'/article/' + article.slug" class="read-more">Read more →</a>
         </div>
       </article>
     </div>
