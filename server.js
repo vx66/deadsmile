@@ -429,6 +429,8 @@ app.get('/api/uploads', requireAuth, (req, res) => {
   res.json(files);
 });
 
+const usedInDesign = require('./design')(app, db, uploadsDir, requireAuth);
+
 // Delete uploaded media
 app.delete('/api/uploads/:filename', requireAuth, (req, res) => {
   const fname = path.basename(req.params.filename);
@@ -436,7 +438,7 @@ app.delete('/api/uploads/:filename', requireAuth, (req, res) => {
   if (fname !== req.params.filename || fname.startsWith('.') || !fs.existsSync(filePath) || !fs.lstatSync(filePath).isFile()) {
     return res.status(404).json({ error: 'File not found' });
   }
-  if (db.prepare('SELECT 1 FROM articles WHERE image = ? OR instr(content, ?) LIMIT 1').get(fname, fname) ||
+  if (usedInDesign(fname) || db.prepare('SELECT 1 FROM articles WHERE image = ? OR instr(content, ?) LIMIT 1').get(fname, fname) ||
       db.prepare('SELECT 1 FROM about WHERE instr(content, ?)').get(fname)) {
     return res.status(409).json({ error: 'File is used by a published page' });
   }

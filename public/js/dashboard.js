@@ -1,6 +1,7 @@
 const { createApp, ref, computed, onMounted, watch } = Vue;
 
 createApp({
+  components: { DesignPanel },
   setup() {
     const authenticated = ref(false);
     const loginUser = ref('');

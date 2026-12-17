@@ -38,6 +38,8 @@ test('isolated admin, public routes, uploads and restart guard', async t => {
     assert.equal((await get(route)).status, 404, route);
   }
   assert.equal((await get('/api/uploads')).status, 401);
+  assert.equal((await get('/api/design')).status, 401);
+  assert.equal((await get('/api/design', {method:'PUT'})).status, 401);
   const publicLinks = async () => (await fetch(url + '/api/links')).json();
   const changeLink = (method, suffix, data) => get('/api/links' + suffix, {
     method, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(data)
@@ -50,6 +52,25 @@ test('isolated admin, public routes, uploads and restart guard', async t => {
     body: JSON.stringify({username:'test-editor', password}) });
   assert.equal(login.status, 200);
   headers.cookie = login.headers.get('set-cookie').split(';')[0];
+  const { defaults } = await (await get('/api/design')).json();
+  const saveDesign = (changes, image) => {
+    const body = new FormData();
+    body.append('settings', JSON.stringify({ ...defaults, ...changes }));
+    if (image) body.append('logo', new Blob([image], { type: 'image/png' }), 'logo.png');
+    return get('/api/design', {method:'PUT', body});
+  };
+  assert.equal((await saveDesign({ opacity: 101 })).status, 400);
+  assert.equal((await saveDesign({ text: 'red;display:none' })).status, 400);
+  assert.equal((await saveDesign({}, 'invalid')).status, 400);
+  const tiny = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  assert.equal((await saveDesign({}, tiny)).status, 400);
+  const design = await saveDesign({ opacity: 0, title: '#aa00ff' }, fs.readFileSync(path.join(__dirname, 'img/logo.png')));
+  assert.equal(design.status, 200);
+  const saved = await design.json();
+  assert.equal((await get('/api/uploads/' + saved.logo, {method:'DELETE'})).status, 409);
+  assert.equal((await saveDesign({ width: 9999 })).status, 400);
+  assert.deepEqual((await (await get('/api/design')).json()).settings, saved);
+  assert.match(await (await get('/design.css')).text(), /--ds-title:#aa00ff;/);
   assert.equal((await changeLink('POST', '', { ...link, url: 'javascript:alert(1)' })).status, 400);
   const created = await changeLink('POST', '', link);
   assert.equal(created.status, 201);
@@ -85,6 +106,9 @@ test('isolated admin, public routes, uploads and restart guard', async t => {
   process.env.REQUIRE_EXISTING_DATABASE = 'true';
   const restart = checkStartup();
   assert.equal(restart.status, 0, restart.stderr.toString());
+  assert.deepEqual((await (await get('/api/design')).json()).settings, saved);
+  assert.equal((await saveDesign({})).status, 200);
+  assert.equal((await get('/uploads/' + saved.logo)).status, 200);
   assert.deepEqual(await publicLinks(), [{ ...link, id: linkId, label: 'Updated' }]);
   assert.equal((await changeLink('DELETE', '/' + linkId)).status, 204);
   assert.deepEqual(await publicLinks(), []);

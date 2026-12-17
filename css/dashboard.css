@@ -285,6 +285,32 @@ html, body {
 .link-list a { color: #aaa; font-size: 12px; }
 .link-list a:hover { color: #fff; }
 
+/* Diseño */
+.design-panel { max-width: 1108px; margin: auto; }
+.design-panel fieldset { min-width: 0; padding: 16px; margin-bottom: 20px; border: 1px solid #333; }
+.design-panel legend { padding: 0 8px; font-size: 13px; letter-spacing: 1px; }
+.design-panel label { font-size: 13px; color: #eee; }
+.design-panel small { display: block; color: #aaa; font-size: 11px; }
+.design-preview { border: 1px solid #333; background: #000; padding-bottom: 14px; font-size: 13px; }
+.design-preview p { text-align: center; margin-bottom: 8px; }
+.design-preview > div:not(.logo-container) { background: #111; padding: 8px 14px; }
+.design-preview h3 { margin: 12px 14px 2px; font-weight: 400; }
+.design-preview > span:first-of-type { margin-left: 14px; }
+.design-files, .design-controls, .design-palette {
+  margin: 16px 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 14px 20px;
+}
+.design-panel input { font: inherit; accent-color: #eee; cursor: pointer; }
+.design-panel input[type=file], .design-panel input[type=range] { display: block; width: 100%; margin: 8px 0; font-size: 12px; }
+.design-panel input[type=color] { width: 34px; height: 30px; flex: none; border: 1px solid #555; background: #111; }
+.design-controls output { float: right; }
+.design-color { display: flex; align-items: center; gap: 10px; }
+.design-color span { margin-left: auto; color: #aaa; font-size: 11px; }
+.design-save { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; position: sticky; bottom: 0; background: #000; padding: 14px 0; border-top: 1px solid #444; }
+.design-save span { margin-right: auto; font-size: 13px; }
+
 /* Modal */
 .modal {
   position: fixed;

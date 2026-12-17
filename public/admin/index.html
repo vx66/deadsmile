@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/header.css">
   <script src="/js/vue.global.prod.js"></script>
   <script src="/js/marked.min.js"></script>
   <script src="/js/purify.min.js"></script>
@@ -65,6 +66,9 @@
           <a href="#" @click.prevent="openLinks" :class="{ active: currentView === 'links' }">
             > LINK
           </a>
+          <a href="#" @click.prevent="currentView = 'design'" :class="{ active: currentView === 'design' }">
+            > Diseño
+          </a>
           <a href="/" class="back-link">
             > VIEW SITE
           </a>
@@ -75,6 +79,7 @@
       </div>
 
       <main class="main-content">
+        <design-panel v-if="currentView === 'design'"></design-panel>
         <div v-if="currentView === 'links'" class="view">
           <div class="view-header"><h1>LINK</h1></div>
           <form @submit.prevent="saveLink" class="link-editor">
@@ -317,6 +322,61 @@
 
   </div>
 
+  <template id="design-template">
+    <section class="view design-panel" lang="es">
+      <div class="view-header">
+        <h1>DISEÑO</h1>
+        <a href="/" target="_blank" rel="noopener" class="btn-view">VER WEB ↗</a>
+      </div>
+      <p v-if="!config" role="status">{{ message || 'Cargando diseño…' }}</p>
+      <form v-else @submit.prevent="save">
+        <fieldset :disabled="busy">
+          <legend>01 / CABECERA</legend>
+          <div class="design-preview" :style="preview">
+            <div class="logo-container">
+              <img class="site-logo" :src="source('logo') || '/img/logo.png'" alt="Vista previa del logo">
+            </div>
+            <p :style="{color: form.menu}">[ HOME ] &nbsp; [ ARTICLES ] &nbsp; [ ABOUT ]</p>
+            <div :style="{color: form.terminal}">deadsmile@hack ~$ cat /var/log/research.txt █</div>
+            <h3 :style="{color: form.title}">█ Dead Smile Labs</h3>
+            <span :style="{color: form.text}">Texto del artículo · </span><span :style="{color: form.link}">Enlace</span>
+          </div>
+          <div class="design-files">
+            <div v-for="(rule, key) in config.images" :key="key">
+              <label :for="'design-'+key">{{ rule.label }}</label>
+              <small>{{ rule.min.join(' × ') }} a {{ rule.max.join(' × ') }} px · 25 MB máx.</small>
+              <input :id="'design-'+key" type="file" accept="image/jpeg,image/png,image/webp,image/gif" @change="choose(key, $event)">
+              <button type="button" class="btn-edit" v-if="source(key)" @click="clearImage(key)">{{ key === 'logo' ? 'Usar logo original' : 'Quitar fondo' }}</button>
+            </div>
+          </div>
+          <small>PNG, JPEG, WebP o GIF. Para ver el fondo detrás del logo, usa un PNG transparente.</small>
+          <div class="design-controls">
+            <label v-for="(rule, key) in config.ranges" :key="key">
+              {{ rule.label }} <output>{{ form[key] }}{{ rule.unit }}</output>
+              <input type="range" :min="rule.min" :max="rule.max" v-model.number="form[key]">
+              <small>{{ rule.min }}–{{ rule.max }} {{ rule.unit }}</small>
+            </label>
+            <label class="design-color">Capa de color <input type="color" v-model="form.overlay">{{ form.overlay }}</label>
+          </div>
+        </fieldset>
+        <fieldset :disabled="busy">
+          <legend>02 / COLORES DE TEXTO</legend>
+          <div class="design-palette">
+            <label v-for="([label], key) in config.palette" :key="key" class="design-color">
+              <input type="color" v-model="form[key]">{{ label }} <span>{{ form[key] }}</span>
+            </label>
+          </div>
+          <button type="button" class="btn-edit" @click="resetColors">Restablecer colores</button>
+        </fieldset>
+        <div class="design-save">
+          <span role="status" aria-live="polite">{{ message }}</span>
+          <button type="button" class="btn-edit" @click="reset" :disabled="busy">DESCARTAR</button>
+          <button class="btn-save" :disabled="busy">{{ busy ? 'GUARDANDO…' : 'GUARDAR DISEÑO' }}</button>
+        </div>
+      </form>
+    </section>
+  </template>
+  <script src="/js/design-panel.js"></script>
   <script src="/js/dashboard.js"></script>
 </body>
 </html>

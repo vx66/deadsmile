@@ -1,0 +1,31 @@
+.logo-container {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: var(--header-height, 190px);
+  margin: 12px 0;
+  background: #000 var(--header-image, none) center / cover no-repeat;
+  text-decoration: none;
+}
+
+.logo-container::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--overlay, #000);
+  opacity: var(--overlay-opacity, 0.4);
+}
+
+.site-logo {
+  position: relative;
+  display: block;
+  width: min(var(--logo-width, 360px), 92%);
+  height: calc(var(--header-height, 190px) - 24px);
+  object-fit: contain;
+  image-rendering: var(--logo-rendering, pixelated);
+  filter: var(--logo-filter, grayscale(100%) contrast(120%));
+  mix-blend-mode: var(--logo-blend, normal);
+  animation: crt-flicker 2s infinite;
+}
