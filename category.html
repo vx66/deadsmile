@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
+  <script defer src="/js/site-links.js"></script>
 </head>
 <body>
 
@@ -38,6 +39,9 @@
       <div v-else-if="articles.length === 0" class="empty">No articles in this section.</div>
 
       <article v-for="article in articles" :key="article.id" class="post">
+        <a v-if="article.image" class="post-thumb" :href="'/article/' + article.slug">
+          <img :src="'/uploads/' + article.image" :alt="article.title" loading="lazy" @error="article.image = null">
+        </a>
         <div class="post-header">
           <span class="post-tag">[ {{ article.category_name || 'UNCATEGORIZED' }} ]</span>
           <span class="post-date">{{ article.date || article.created_at }}</span>

@@ -269,6 +269,22 @@ html, body {
   gap: 10px;
 }
 
+.link-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  margin-bottom: 24px;
+}
+
+.link-editor .form-group { flex: 1 1 180px; min-width: 0; margin: 0; }
+.link-editor .form-group:nth-child(2) { flex-grow: 2; }
+.link-editor button { min-height: 44px; }
+.link-list .category-item { flex-wrap: wrap; gap: 12px; }
+.link-list .category-info { min-width: 0; overflow-wrap: anywhere; }
+.link-list a { color: #aaa; font-size: 12px; }
+.link-list a:hover { color: #fff; }
+
 /* Modal */
 .modal {
   position: fixed;

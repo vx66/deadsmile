@@ -239,6 +239,47 @@ app.get('/api/articles/public/:id', (req, res) => {
   res.json({ ...article, slug });
 });
 
+// Existing installations have no link table until the first admin save.
+const hasLinks = () => db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='site_links'").get();
+
+app.get('/api/links', (req, res) => {
+  res.json(hasLinks() ? db.prepare('SELECT id, label, url FROM site_links ORDER BY id').all() : []);
+});
+
+function validateLink(req, res, next) {
+  const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
+  const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+  if (!label || label.length > 40 || url.length > 2048 || !/^https?:\/\//i.test(url) || !URL.canParse(url)) {
+    return res.status(400).json({ error: 'Enter a label and a valid HTTP or HTTPS URL.' });
+  }
+  req.link = { label, url: new URL(url).href };
+  next();
+}
+
+app.post('/api/links', requireAuth, validateLink, (req, res) => {
+  db.exec(`CREATE TABLE IF NOT EXISTS site_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL, url TEXT NOT NULL
+  )`);
+  const { label, url } = req.link;
+  const result = db.prepare('INSERT INTO site_links (label, url) VALUES (?, ?)').run(label, url);
+  res.status(201).json({ id: result.lastInsertRowid, label, url });
+});
+
+app.put('/api/links/:id', requireAuth, validateLink, (req, res) => {
+  const { label, url } = req.link;
+  if (!hasLinks() || !db.prepare('UPDATE site_links SET label = ?, url = ? WHERE id = ?').run(label, url, req.params.id).changes) {
+    return res.status(404).json({ error: 'Link not found' });
+  }
+  res.sendStatus(204);
+});
+
+app.delete('/api/links/:id', requireAuth, (req, res) => {
+  if (!hasLinks() || !db.prepare('DELETE FROM site_links WHERE id = ?').run(req.params.id).changes) {
+    return res.status(404).json({ error: 'Link not found' });
+  }
+  res.sendStatus(204);
+});
+
 // Public about page endpoint
 app.get('/api/about', (req, res) => {
   const about = db.prepare('SELECT content, updated_at FROM about WHERE id = 1').get();

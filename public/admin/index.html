@@ -62,6 +62,9 @@
           <a href="#" @click.prevent="currentView = 'media'" :class="{ active: currentView === 'media' }">
             > MEDIA
           </a>
+          <a href="#" @click.prevent="openLinks" :class="{ active: currentView === 'links' }">
+            > LINK
+          </a>
           <a href="/" class="back-link">
             > VIEW SITE
           </a>
@@ -72,6 +75,36 @@
       </div>
 
       <main class="main-content">
+        <div v-if="currentView === 'links'" class="view">
+          <div class="view-header"><h1>LINK</h1></div>
+          <form @submit.prevent="saveLink" class="link-editor">
+            <div class="form-group">
+              <label for="link-label">BUTTON TEXT</label>
+              <input id="link-label" v-model.trim="linkForm.label" placeholder="GitHub" maxlength="40" required :disabled="linkBusy">
+            </div>
+            <div class="form-group">
+              <label for="link-url">URL</label>
+              <input id="link-url" v-model.trim="linkForm.url" type="url" placeholder="https://github.com/" maxlength="2048" required :disabled="linkBusy">
+            </div>
+            <button type="submit" class="btn-primary" :disabled="linkBusy">{{ linkForm.id ? 'SAVE' : '+ ADD LINK' }}</button>
+            <button v-if="linkForm.id" type="button" class="btn-edit" @click="resetLink" :disabled="linkBusy">CANCEL</button>
+          </form>
+          <p v-if="linkError" role="alert" class="login-error">{{ linkError }}</p>
+          <div class="categories-list link-list">
+            <div v-for="link in links" :key="link.id" class="category-item">
+              <div class="category-info">
+                <h3>{{ link.label }}</h3>
+                <a :href="link.url" target="_blank" rel="noopener noreferrer">{{ link.url }}</a>
+              </div>
+              <div class="category-actions">
+                <button class="btn-edit" @click="editLink(link)" :disabled="linkBusy">EDIT</button>
+                <button class="btn-delete" @click="deleteLink(link)" :disabled="linkBusy">DEL</button>
+              </div>
+            </div>
+            <div v-if="!links.length && !linkBusy && !linkError" class="empty-state">Add a link to show a button above the logo.</div>
+          </div>
+        </div>
+
         <!-- Articles View -->
         <div v-if="currentView === 'articles'" class="view">
           <div class="view-header">

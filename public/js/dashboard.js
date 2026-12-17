@@ -125,6 +125,53 @@ createApp({
       categories.value = await response.json();
     };
 
+    const links = ref([]);
+    const linkForm = ref({ label: '', url: '' });
+    const linkBusy = ref(false);
+    const linkError = ref('');
+
+    const resetLink = () => {
+      linkForm.value = { label: '', url: '' };
+      linkError.value = '';
+    };
+    const editLink = link => {
+      linkForm.value = { ...link };
+      linkError.value = '';
+      document.getElementById('link-label').focus();
+    };
+    const requestLinks = async (method, id, data) => {
+      if (linkBusy.value) return;
+      linkBusy.value = true;
+      linkError.value = '';
+      try {
+        const response = await fetch(id ? `/api/links/${id}` : '/api/links', {
+          method,
+          headers: data ? { 'Content-Type': 'application/json' } : {},
+          body: data ? JSON.stringify(data) : undefined
+        });
+        if (!response.ok) {
+          const message = (await response.json()).error;
+          linkError.value = message || 'Link request failed.';
+          return;
+        }
+        if (method === 'GET') links.value = await response.json();
+        if (method === 'POST') links.value.push(await response.json());
+        if (method === 'PUT') links.value = links.value.map(link => link.id === id ? { ...data } : link);
+        if (method === 'DELETE') links.value = links.value.filter(link => link.id !== id);
+        if (method !== 'GET' && (method !== 'DELETE' || linkForm.value.id === id)) resetLink();
+      } catch {
+        linkError.value = 'Could not confirm the request. Check your connection.';
+      } finally { linkBusy.value = false; }
+    };
+    const openLinks = () => {
+      currentView.value = 'links';
+      requestLinks('GET');
+    };
+    const saveLink = () => requestLinks(linkForm.value.id ? 'PUT' : 'POST', linkForm.value.id, linkForm.value);
+    const deleteLink = link => {
+      if (confirm(`Delete the button “${link.label}”?`)) requestLinks('DELETE', link.id);
+    };
+
     // Article CRUD
     const saving = ref(false);
     const draftKey = () => 'deadsmile:draft:' + (editingArticle.value?.id || 'new');
@@ -422,6 +469,7 @@ createApp({
       login,
       logout,
       currentView,
+      links, linkForm, linkBusy, linkError, openLinks, resetLink, editLink, saveLink, deleteLink,
       articles,
       categories,
       showArticleModal,

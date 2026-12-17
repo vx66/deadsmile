@@ -75,7 +75,32 @@ function configureSecurity(app, production, port) {
 
 module.exports = { configureSecurity, hashPassword };
 
-if (require.main === module) {
+async function customPassword() {
+  if (!process.stdin.isTTY) throw new Error('Ejecuta este comando en una terminal interactiva.');
+  const { createInterface } = require('node:readline/promises');
+  const { Writable } = require('node:stream');
+  const muted = new Writable({ write(chunk, encoding, done) { done(); } });
+  const rl = createInterface({ input: process.stdin, output: muted, terminal: true, historySize: 0 });
+  rl.on('SIGINT', () => rl.close());
+  try {
+    process.stdout.write('Nueva contraseña (mínimo 15 caracteres, entrada oculta): ');
+    const password = await rl.question('');
+    if (Array.from(password.trim()).length < 15 || password.length > 1024) {
+      throw new Error('Usa entre 15 y 1024 caracteres.');
+    }
+    process.stdout.write('\nRepite la contraseña: ');
+    if (password !== await rl.question('')) throw new Error('Las contraseñas no coinciden.');
+    return password;
+  } finally {
+    rl.close();
+    process.stdout.write('\n');
+  }
+}
+
+if (require.main === module && process.argv[2] === '--custom') {
+  customPassword().then(hashPassword).then(hash => console.log('ADMIN_PASSWORD_HASH=' + hash))
+    .catch(err => { console.error(err.message); process.exitCode = 1; });
+} else if (require.main === module) {
   const password = crypto.randomBytes(24).toString('base64url');
   hashPassword(password).then(hash => {
     console.log('Password (save privately):', password);

@@ -38,11 +38,24 @@ test('isolated admin, public routes, uploads and restart guard', async t => {
     assert.equal((await get(route)).status, 404, route);
   }
   assert.equal((await get('/api/uploads')).status, 401);
+  const publicLinks = async () => (await fetch(url + '/api/links')).json();
+  const changeLink = (method, suffix, data) => get('/api/links' + suffix, {
+    method, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+  });
+  const link = { label: 'Example', url: 'https://example.org/' };
+  assert.deepEqual(await publicLinks(), []);
+  assert.equal((await changeLink('POST', '', link)).status, 401);
   assert.equal((await get('/api/login', {method:'POST',headers:{ origin:'https://example.com' }})).status, 403);
   const login = await get('/api/login', { method: 'POST', headers: {...headers, 'Content-Type':'application/json'},
     body: JSON.stringify({username:'test-editor', password}) });
   assert.equal(login.status, 200);
   headers.cookie = login.headers.get('set-cookie').split(';')[0];
+  assert.equal((await changeLink('POST', '', { ...link, url: 'javascript:alert(1)' })).status, 400);
+  const created = await changeLink('POST', '', link);
+  assert.equal(created.status, 201);
+  const { id: linkId } = await created.json();
+  assert.deepEqual(await publicLinks(), [{ ...link, id: linkId }]);
+  assert.equal((await changeLink('PUT', '/' + linkId, { ...link, label: 'Updated' })).status, 204);
   const upload = bytes => {
     const body = new FormData();
     body.append('image', new Blob([bytes], {type:'image/png'}), 'test.png');
@@ -72,5 +85,8 @@ test('isolated admin, public routes, uploads and restart guard', async t => {
   process.env.REQUIRE_EXISTING_DATABASE = 'true';
   const restart = checkStartup();
   assert.equal(restart.status, 0, restart.stderr.toString());
+  assert.deepEqual(await publicLinks(), [{ ...link, id: linkId, label: 'Updated' }]);
+  assert.equal((await changeLink('DELETE', '/' + linkId)).status, 204);
+  assert.deepEqual(await publicLinks(), []);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM articles').get().n, 3);
 });
