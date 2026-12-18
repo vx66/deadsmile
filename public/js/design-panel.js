@@ -1,7 +1,7 @@
 const DesignPanel = {
   template: '#design-template',
   components: { FeaturedCard },
-  props: { pinned: Object },
+  props: { pinned: Array },
   setup() {
     const { ref, computed, onMounted, onUnmounted } = Vue;
     const config = ref(null);
@@ -11,6 +11,7 @@ const DesignPanel = {
     const files = ref({});
     const previews = ref({});
     const tab = ref('Cabecera');
+    const previewIndex = ref(0);
     const sample = {
       title: 'Anatomía de una señal', category_name: 'Research', image: null,
       excerpt: 'Así aparecerá tu resumen en la portada. Si el artículo tiene una imagen de portada, también podrás mostrarla aquí.'
@@ -117,6 +118,6 @@ const DesignPanel = {
     });
     onUnmounted(() => Object.keys(previews.value).forEach(release));
     return { config, form, message, busy, preview, source, choose, clearImage, reset, resetColors, save,
-      tab, sample, colorGroups, featureColors, dirty };
+      tab, sample, colorGroups, featureColors, dirty, previewIndex };
   }
 };

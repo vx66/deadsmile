@@ -37,7 +37,7 @@
       <div v-if="loading" class="loading">Loading...</div>
       <div v-else-if="articles.length === 0" class="empty">No articles found.</div>
 
-      <featured-card v-if="articles[0]?.pinned" :article="articles[0]"></featured-card>
+      <featured-card v-for="item in articles.filter(a => a.pinned)" :key="item.id" :article="item"></featured-card>
       <article v-for="article in articles.filter(item => !item.pinned)" :key="article.id" class="post">
         <a v-if="article.image" class="post-thumb" :href="'/article/' + article.slug">
           <img :src="'/uploads/' + article.image" :alt="article.title" loading="lazy" @error="article.image = null">

@@ -197,29 +197,57 @@ function resolveArticle(value) {
 
 const design = require('./design')(app, db, uploadsDir, requireAuth);
 
-function pinnedId() {
-  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='featured_article'").get()) return null;
-  return db.prepare('SELECT article_id FROM featured_article WHERE slot=1').get()?.article_id ?? null;
+// The original table only accepts slot 1. Read it until the first order change.
+function pinnedPositions() {
+  const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
+  const rows = exists.get('featured_slots')
+    ? db.prepare('SELECT article_id, slot FROM featured_slots').all()
+    : exists.get('featured_article') ? db.prepare('SELECT article_id, slot FROM featured_article').all() : [];
+  return new Map(rows.map(row => [row.article_id, row.slot]));
 }
 
-function setPinned(id, pinned) {
-  if (pinned) {
-    db.exec(`CREATE TABLE IF NOT EXISTS featured_article (
-      slot INTEGER PRIMARY KEY CHECK (slot=1),
-      article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE
-    )`);
-    db.prepare('INSERT INTO featured_article VALUES (1, ?) ON CONFLICT(slot) DO UPDATE SET article_id=excluded.article_id').run(id);
-  } else if (pinnedId() === id) {
-    db.prepare('DELETE FROM featured_article WHERE article_id=?').run(id);
-  }
+function pinState(id, positions = pinnedPositions()) {
+  return { pinned: positions.has(id), pinPosition: positions.get(id) || 0 };
 }
+
+function requestedPosition(body) {
+  const value = body?.pinPosition;
+  if (value !== undefined) {
+    if ([0, 1, 2, 3, '0', '1', '2', '3'].includes(value)) return Number(value);
+  } else {
+    if (body?.pinned === undefined) return undefined;
+    if ([true, 'true'].includes(body.pinned)) return 1;
+    if ([false, 'false'].includes(body.pinned)) return 0;
+  }
+  throw Object.assign(new Error('Invalid pin position'), { status: 400 });
+}
+
+const setPinned = db.transaction((id, position) => {
+  const positions = pinnedPositions();
+  const previous = positions.get(id);
+  if ((previous || 0) === position) return;
+  for (const [other, slot] of positions) {
+    if (slot !== position) continue;
+    if (previous) positions.set(other, previous);
+    else positions.delete(other);
+    break;
+  }
+  if (position) positions.set(id, position);
+  else positions.delete(id);
+  db.exec(`CREATE TABLE IF NOT EXISTS featured_slots (
+    slot INTEGER PRIMARY KEY CHECK (slot BETWEEN 1 AND 3),
+    article_id INTEGER NOT NULL UNIQUE REFERENCES articles(id) ON DELETE CASCADE
+  )`);
+  // Replace only the three assignments, atomically, so swaps cannot collide.
+  db.prepare('DELETE FROM featured_slots').run();
+  const assign = db.prepare('INSERT INTO featured_slots (article_id, slot) VALUES (?, ?)');
+  for (const [articleId, slot] of positions) assign.run(articleId, slot);
+});
 
 function prioritizePinned(articles) {
-  const id = pinnedId();
-  for (const article of articles) article.pinned = article.id === id;
-  const index = articles.findIndex(article => article.pinned);
-  if (index > 0) articles.unshift(...articles.splice(index, 1));
-  return articles;
+  const positions = pinnedPositions();
+  for (const article of articles) Object.assign(article, pinState(article.id, positions));
+  return articles.sort((a, b) => (a.pinPosition || 4) - (b.pinPosition || 4));
 }
 
 // Public articles endpoint (no auth required)
@@ -238,7 +266,10 @@ app.get('/api/articles/public', (req, res) => {
   }
   sql += ' ORDER BY a.date DESC, a.created_at DESC';
   const articles = prioritizePinned(db.prepare(sql).all(...params));
-  if (articles[0]?.pinned) articles[0].feature = design.current().feature;
+  if (articles[0]?.pinned) {
+    const { feature } = design.current();
+    for (const article of articles) if (article.pinned) article.feature = feature;
+  }
   const paths = articlePaths();
   res.json(articles.map(article => ({ ...article, slug: paths.get(article.id) })));
 });
@@ -264,7 +295,7 @@ app.get('/api/articles/public/:id', (req, res) => {
   if (!article) {
     return res.status(404).json({ error: 'Article not found' });
   }
-  res.json({ ...article, slug, pinned: article.id === pinnedId() });
+  res.json({ ...article, slug, ...pinState(article.id) });
 });
 
 // Existing installations have no link table until the first admin save.
@@ -342,20 +373,22 @@ app.get('/api/articles/:id', requireAuth, (req, res) => {
   if (!article) {
     return res.status(404).json({ error: 'Article not found' });
   }
-  res.json({ ...article, pinned: article.id === pinnedId() });
+  res.json({ ...article, ...pinState(article.id) });
 });
 
 app.put('/api/articles/:id/pin', requireAuth, (req, res) => {
-  if (typeof req.body?.pinned !== 'boolean') return res.status(400).json({ error: 'Invalid pin state' });
+  const position = requestedPosition(req.body);
+  if (position === undefined) return res.status(400).json({ error: 'Missing pin position' });
   const article = db.prepare('SELECT id FROM articles WHERE id=?').get(req.params.id);
   if (!article) return res.status(404).json({ error: 'Article not found' });
-  setPinned(article.id, req.body.pinned);
+  setPinned(article.id, position);
   res.sendStatus(204);
 });
 
 // Save content and pin in one transaction. Older clients can omit pinned.
 const saveArticle = db.transaction((req) => {
-  const { title, subtitle, excerpt, content, category_id, date, pinned } = req.body;
+  const { title, subtitle, excerpt, content, category_id, date } = req.body;
+  const position = requestedPosition(req.body);
   const existing = req.params.id && db.prepare('SELECT id, image FROM articles WHERE id=?').get(req.params.id);
   if (req.params.id && !existing) return null;
   const fields = [title, subtitle, excerpt, content, category_id || null, req.file?.filename ?? existing?.image ?? null,
@@ -368,8 +401,8 @@ const saveArticle = db.transaction((req) => {
     id = db.prepare(`INSERT INTO articles (title, subtitle, excerpt, content, category_id, image, date)
       VALUES (?, ?, ?, ?, ?, ?, ?)`).run(...fields).lastInsertRowid;
   }
-  if (pinned !== undefined) setPinned(id, pinned === 'true' || pinned === true);
-  return { ...db.prepare('SELECT * FROM articles WHERE id=?').get(id), pinned: pinnedId() === id };
+  if (position !== undefined) setPinned(id, position);
+  return { ...db.prepare('SELECT * FROM articles WHERE id=?').get(id), ...pinState(id) };
 });
 
 app.post('/api/articles', requireAuth, receiveMedia, (req, res) => res.status(201).json(saveArticle(req)));

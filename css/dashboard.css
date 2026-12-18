@@ -288,9 +288,9 @@ html, body {
 .article-item.is-pinned { border-left: 3px solid #eee; background: #111; }
 .article-item .article-actions { flex-wrap: wrap; }
 .pin-badge { font-size: 11px; padding: 2px 7px; margin-right: 8px; background: #eee; color: #000; }
-.pin-choice { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid #444; margin-bottom: 18px; font-size: 14px; cursor: pointer; }
-.pin-choice input { width: 18px; height: 18px; accent-color: #fff; flex: none; }
-.pin-choice small { display: block; color: #bbb; overflow-wrap: anywhere; }
+.pin-help { font-size: 13px; color: #bbb; margin-bottom: 16px; }
+.pin-order { background: #111; color: #eee; font: inherit; font-size: 13px; border: 1px solid #555; padding: 6px; }
+.article-item .article-info { min-width: 0; overflow-wrap: anywhere; }
 
 /* Diseño */
 .design-panel { max-width: 1108px; margin: auto; }
@@ -380,6 +380,75 @@ html, body {
 
 .btn-close:hover {
   color: #fff;
+}
+
+/* Article workspace */
+body:has(.article-dialog) { overflow: hidden; }
+.article-dialog .modal-content {
+  width: min(96vw, 1440px);
+  max-width: none;
+  height: 94dvh;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.article-dialog .modal-header { padding: 12px 22px; gap: 12px; }
+.article-dialog .modal-header h2 { color: #eee; font-size: 16px; letter-spacing: 0; }
+.focus-toggle { margin-left: auto; color: #ddd; }
+.article-dialog .modal-form { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; }
+.editor-layout {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(270px, 25%, 335px);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: auto;
+}
+.editor-layout .form-group { min-width: 0; margin: 0; overflow: auto; padding: 20px; }
+.editor-layout .editor-writing { display: flex; flex-direction: column; gap: 10px; }
+.editor-writing #article-title { font-size: 21px; font-weight: 500; }
+.editor-writing .editor-tabs button { font-size: 13px; letter-spacing: 0; }
+.editor-writing .editor-tabs button:not(.active) { color: #ddd; }
+.editor-writing .editor-tabs button[aria-expanded=true] { background: #333; }
+.editor-writing #article-content, .editor-writing .markdown-preview {
+  flex: 1 0 240px;
+  max-height: none;
+  min-height: 240px;
+  padding: 18px;
+  font-size: 16px;
+  line-height: 1.75;
+  tab-size: 2;
+  resize: none;
+  border: 1px solid #444;
+}
+.editor-writing .media-picker { flex: none; margin: 0; }
+.editor-layout .editor-settings { border-left: 1px solid #333; }
+.editor-settings h3 { font-size: 16px; font-weight: 500; }
+.editor-layout .editor-settings label { margin: 14px 0 5px; color: #ccc; font-size: 13px; letter-spacing: 0; }
+.editor-layout .editor-settings select { appearance: auto; }
+.editor-settings small { display: block; font-size: 12px; color: #aaa; margin-top: 6px; overflow-wrap: anywhere; }
+.editor-settings #article-excerpt { min-height: 95px; line-height: 1.5; }
+.editor-settings #article-cover { font-size: 12px; padding: 8px; }
+.article-dialog .form-actions { flex: none; align-items: center; padding: 12px 22px; margin: 0; }
+.article-dialog .form-actions span { margin-right: auto; color: #bbb; font-size: 12px; }
+.article-dialog .btn-cancel, .article-dialog .btn-close { color: #ccc; }
+.article-dialog .focus-mode { width: 100%; height: 100dvh; }
+.focus-mode .editor-layout { grid-template-columns: minmax(0, 1fr); }
+.focus-mode .editor-settings { display: none; }
+@media (max-width: 850px) {
+  .article-dialog .modal-content { width: 100%; height: 100dvh; }
+  .article-dialog .modal-header, .article-dialog .form-actions { padding: 10px; gap: 8px; }
+  .article-dialog .form-actions button { padding: 10px 12px; }
+  .article-dialog .modal-header h2 { font-size: 14px; }
+  .editor-layout { display: block; }
+  .editor-layout .form-group { overflow: visible; padding: 12px; }
+  .editor-layout .editor-writing { min-height: 100%; }
+  .editor-writing #article-content, .editor-writing .markdown-preview { flex-basis: 48dvh; }
+  .editor-layout .editor-settings { border-left: none; border-top: 1px solid #333; }
+  .editor-writing .editor-tabs button { padding: 8px 4px; font-size: 12px; }
 }
 
 /* Form */

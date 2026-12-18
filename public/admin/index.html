@@ -80,7 +80,7 @@
       </div>
 
       <main class="main-content">
-        <design-panel v-if="currentView === 'design'" :pinned="pinnedArticle"></design-panel>
+        <design-panel v-if="currentView === 'design'" :pinned="pinnedArticles"></design-panel>
         <div v-if="currentView === 'links'" class="view">
           <div class="view-header"><h1>LINK</h1></div>
           <form @submit.prevent="saveLink" class="link-editor">
@@ -118,16 +118,20 @@
             <button @click="openArticleModal()" class="btn-primary">+ NEW</button>
           </div>
 
+          <p class="pin-help">★ {{ pinnedArticles.length }}/3 fijados · Elige un puesto para destacar un artículo. El 1 aparece primero.</p>
           <div class="articles-list">
             <div v-for="article in articles" :key="article.id" class="article-item" :class="{ 'is-pinned': article.pinned }">
               <div class="article-info">
-                <span v-if="article.pinned" class="pin-badge">★ FIJADO</span>
+                <span v-if="article.pinned" class="pin-badge">★ FIJADO {{ article.pinPosition }}</span>
                 <span class="article-category">[{{ article.category_name || 'NONE' }}]</span>
                 <h3>{{ article.title }}</h3>
                 <p>{{ article.subtitle }}</p>
               </div>
               <div class="article-actions">
-                <button class="btn-edit" @click="togglePin(article)" :disabled="pinBusy">{{ article.pinned ? 'DESFIJAR' : 'FIJAR' }}</button>
+                <select class="pin-order" :aria-label="'Posición de ' + article.title" :value="article.pinPosition" @change="changePosition(article, $event)" :disabled="pinBusy">
+                  <option value="0">Sin fijar</option>
+                  <option v-for="n in 3" :key="n" :value="n">★ Puesto {{ n }}</option>
+                </select>
                 <button @click="editArticle(article)" class="btn-edit">EDIT</button>
                 <button @click="deleteArticle(article.id)" class="btn-delete">DEL</button>
               </div>
@@ -217,57 +221,22 @@
     </div>
 
     <!-- Article Modal -->
-    <div v-if="showArticleModal" class="modal">
-      <div class="modal-content">
+    <div v-if="showArticleModal" class="modal article-dialog" role="dialog" aria-modal="true" aria-labelledby="editor-heading">
+      <div class="modal-content" :class="{ 'focus-mode': focusMode }">
         <div class="modal-header">
-          <h2>{{ editingArticle ? 'EDIT ARTICLE' : 'NEW ARTICLE' }}</h2>
-          <button @click="cancelArticleModal" class="btn-close" :disabled="saving">×</button>
+          <h2 id="editor-heading">{{ editingArticle ? 'Editar artículo' : 'Nuevo artículo' }}</h2>
+          <button type="button" class="btn-edit focus-toggle" :aria-pressed="focusMode" @click="focusMode = !focusMode">{{ focusMode ? 'Mostrar ajustes' : 'Solo escritura' }}</button>
+          <button @click="cancelArticleModal" aria-label="Cerrar editor" class="btn-close" :disabled="saving">×</button>
         </div>
         <form @submit.prevent="saveArticle" class="modal-form">
-          <fieldset :disabled="saving" style="border:0;min-width:0">
-          <div class="form-row">
-            <div class="form-group">
-              <label>TITLE</label>
-              <input v-model="articleForm.title" type="text" required>
-            </div>
-            <div class="form-group form-group-small">
-              <label>DATE</label>
-              <input v-model="articleForm.date" type="date" required>
-            </div>
-          </div>
-          <label class="pin-choice">
-            <input type="checkbox" v-model="articleForm.pinned">
-            <span>Fijar como artículo destacado
-              <small v-if="pinnedArticle && !editingArticle?.pinned">Sustituirá a «{{ pinnedArticle.title }}» al guardar.</small>
-              <small v-else>Aparecerá primero en la portada y en su categoría.</small>
-            </span>
-          </label>
-          <div class="form-group">
-            <label>SUBTITLE</label>
-            <input v-model="articleForm.subtitle" type="text">
-          </div>
-          <div class="form-group">
-            <label>EXCERPT <span class="label-hint">Summary shown on main page</span></label>
-            <textarea v-model="articleForm.excerpt" rows="3" placeholder="Brief summary of the article..."></textarea>
-          </div>
-          <div class="form-group">
-            <label>CATEGORY</label>
-            <select v-model="articleForm.category_id">
-              <option value="">Select category</option>
-              <option v-for="cat in categories" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>CONTENT (Markdown) <span class="label-hint">Bold, italic, images, links, code blocks</span></label>
+          <fieldset :disabled="saving" class="editor-layout">
+          <div class="form-group editor-writing">
+            <input id="article-title" aria-label="Título" v-model="articleForm.title" type="text" placeholder="Título del artículo" required>
+            <input aria-label="Subtítulo" v-model="articleForm.subtitle" type="text" placeholder="Subtítulo (opcional)">
             <div class="editor-tabs">
-              <button type="button" :class="{ active: editorTab === 'write' }" @click="editorTab = 'write'">WRITE</button>
-              <button type="button" :class="{ active: editorTab === 'preview' }" @click="editorTab = 'preview'">PREVIEW</button>
-            </div>
-            <textarea id="article-content" v-show="editorTab === 'write'" v-model="articleForm.content" rows="10" placeholder="Write markdown here..."></textarea>
-            <div v-show="editorTab === 'preview'" class="markdown-preview" v-html="renderedContent"></div>
-
-            <div class="media-toolbar">
-              <button type="button" class="btn-media" @click="mediaView = !mediaView">{{ mediaView ? 'HIDE MEDIA' : '+ INSERT MEDIA' }}</button>
+              <button type="button" :class="{ active: editorTab === 'write' }" @click="editorTab = 'write'">Escribir</button>
+              <button type="button" :class="{ active: editorTab === 'preview' }" @click="editorTab = 'preview'">Vista previa</button>
+              <button type="button" :aria-expanded="mediaView" @click="mediaView = !mediaView">{{ mediaView ? 'Cerrar media' : '+ Media' }}</button>
             </div>
             <div v-show="mediaView" class="media-picker">
               <div class="media-picker-upload">
@@ -287,19 +256,38 @@
                 </div>
               </div>
             </div>
+            <textarea id="article-content" aria-label="Contenido en Markdown" v-show="editorTab === 'write'" v-model="articleForm.content" placeholder="Escribe tu artículo en Markdown…"></textarea>
+            <div v-show="editorTab === 'preview'" class="markdown-preview" v-html="renderedContent"></div>
           </div>
-          <div class="form-group">
-            <label>COVER IMAGE</label>
+          <aside class="form-group editor-settings">
+            <h3>Publicación</h3>
+            <label for="article-date">Fecha</label>
+            <input id="article-date" v-model="articleForm.date" type="date" @invalid="focusMode = false" required>
+            <label for="article-category">Categoría</label>
+            <select id="article-category" v-model="articleForm.category_id">
+              <option value="">Sin categoría</option>
+              <option v-for="cat in categories" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
+            </select>
+            <label for="article-pin">Posición destacada</label>
+            <select id="article-pin" v-model.number="articleForm.pinPosition">
+              <option :value="0">Sin fijar · Por fecha</option>
+              <option v-for="n in 3" :key="n" :value="n">★ Puesto {{ n }}</option>
+            </select>
+            <small>{{ positionNotice(editingArticle, articleForm.pinPosition) || 'Hasta 3 fijados en portada y en su categoría.' }}</small>
+            <label for="article-excerpt">Resumen</label>
+            <textarea id="article-excerpt" v-model="articleForm.excerpt" rows="3" placeholder="Texto breve para la portada…"></textarea>
+            <label for="article-cover">Imagen de portada</label>
             <input id="article-cover" type="file" accept="image/jpeg,image/png,image/gif,image/webp">
             <div v-if="articleForm.image && typeof articleForm.image === 'string'" class="image-preview">
               <img :src="'/uploads/' + articleForm.image" alt="Preview">
             </div>
-          </div>
-          <div class="form-actions">
-            <button type="button" @click="cancelArticleModal" class="btn-cancel" :disabled="saving">CANCEL</button>
-            <button type="submit" class="btn-save" :disabled="saving">{{ saving ? 'SAVING...' : 'SAVE' }}</button>
-          </div>
+          </aside>
           </fieldset>
+          <div class="form-actions">
+            <span>{{ wordCount }} {{ wordCount === 1 ? 'palabra' : 'palabras' }}</span>
+            <button type="button" @click="cancelArticleModal" class="btn-cancel" :disabled="saving">Cancelar</button>
+            <button type="submit" class="btn-save" :disabled="saving">{{ saving ? 'Guardando…' : 'Guardar' }}</button>
+          </div>
         </form>
       </div>
     </div>
@@ -375,8 +363,11 @@
         </fieldset>
         <fieldset v-show="tab === 'Destacado'" :disabled="busy">
           <legend>Artículo destacado</legend>
-          <p class="design-help">{{ pinned ? 'Vista previa del artículo fijado.' : 'Vista de ejemplo. Para publicar una tarjeta, abre Articles y pulsa Fijar.' }}</p>
-          <featured-card :article="pinned || sample" :appearance="form.feature" preview></featured-card>
+          <p class="design-help">{{ pinned.length ? 'El diseño se aplica a todos los fijados. Elige uno para previsualizarlo.' : 'Vista de ejemplo. Asigna un puesto en Articles para destacar un artículo.' }}</p>
+          <div class="design-tabs" v-if="pinned.length > 1">
+            <button type="button" v-for="(item, i) in pinned" :key="item.id" @click="previewIndex = i" :aria-pressed="previewIndex === i">Puesto {{ item.pinPosition }}</button>
+          </div>
+          <featured-card :article="pinned[previewIndex] || sample" :appearance="form.feature" preview></featured-card>
           <div class="design-controls">
             <label class="feature-label">Texto de la etiqueta
               <input type="text" maxlength="32" v-model="form.feature.label" placeholder="Destacado">

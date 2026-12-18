@@ -10,16 +10,28 @@ createApp({
     
     const currentView = ref('articles');
     const articles = ref([]);
-    const pinnedArticle = computed(() => articles.value.find(article => article.pinned));
+    const pinnedArticles = computed(() => articles.value.filter(article => article.pinned));
+    const focusMode = ref(false);
+    const wordCount = computed(() => articleForm.value.content?.match(/\S+/g)?.length || 0);
     const pinBusy = ref(false);
-    const togglePin = async article => {
+    function positionNotice(article, position) {
+      const other = pinnedArticles.value.find(item => item.pinPosition === position && item.id !== article?.id);
+      if (!other) return '';
+      return article?.pinPosition
+        ? `«${other.title}» pasará al puesto ${article.pinPosition}.`
+        : `«${other.title}» dejará de estar fijado y volverá a su lugar por fecha.`;
+    }
+    const changePosition = async (article, event) => {
+      const position = Number(event.target.value);
+      event.target.value = String(article.pinPosition);
       if (pinBusy.value) return;
-      if (!article.pinned && pinnedArticle.value && !confirm(`¿Sustituir «${pinnedArticle.value.title}» por «${article.title}» como destacado?`)) return;
+      const notice = positionNotice(article, position);
+      if (notice && !confirm(`${notice} ¿Continuar?`)) return;
       pinBusy.value = true;
       try {
         const response = await fetch(`/api/articles/${article.id}/pin`, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pinned: !article.pinned })
+          body: JSON.stringify({ pinPosition: position })
         });
         if (!response.ok) throw new Error();
         await fetchArticles();
@@ -206,6 +218,7 @@ createApp({
       if (dirty()) { event.preventDefault(); event.returnValue = ''; }
     });
     const openArticleModal = (article = null) => {
+      focusMode.value = false;
       editorTab.value = 'write';
       editingArticle.value = article;
       mediaView.value = false;
@@ -213,7 +226,7 @@ createApp({
       if (article) {
         articleForm.value = {
           title: article.title,
-          pinned: article.pinned,
+          pinPosition: article.pinPosition,
           subtitle: article.subtitle,
           excerpt: article.excerpt || '',
           content: article.content,
@@ -224,7 +237,7 @@ createApp({
       } else {
         articleForm.value = {
           title: '',
-          pinned: false,
+          pinPosition: 0,
           subtitle: '',
           excerpt: '',
           content: '',
@@ -239,6 +252,7 @@ createApp({
         if (draft && confirm('Restore the local draft? Cancel discards it.')) articleForm.value = { ...articleForm.value, ...draft };
       } catch { console.warn('Could not load local draft'); }
       showArticleModal.value = true;
+      Vue.nextTick(() => document.getElementById(article ? 'article-content' : 'article-title')?.focus());
     };
 
     const closeArticleModal = () => {
@@ -274,6 +288,8 @@ createApp({
 
     const saveArticle = async () => {
       if (saving.value) return;
+      const notice = positionNotice(editingArticle.value, articleForm.value.pinPosition);
+      if (notice && !confirm(`${notice} ¿Guardar los cambios?`)) return;
       const formData = new FormData();
       formData.append('title', articleForm.value.title);
       formData.append('subtitle', articleForm.value.subtitle);
@@ -281,8 +297,8 @@ createApp({
       formData.append('content', articleForm.value.content);
       formData.append('category_id', articleForm.value.category_id);
       formData.append('date', articleForm.value.date);
-      if (articleForm.value.pinned !== Boolean(editingArticle.value?.pinned)) {
-        formData.append('pinned', String(articleForm.value.pinned));
+      if (articleForm.value.pinPosition !== (editingArticle.value?.pinPosition || 0)) {
+        formData.append('pinPosition', String(articleForm.value.pinPosition));
       }
       
       if (articleForm.value.image && typeof articleForm.value.image === 'string') {
@@ -491,7 +507,7 @@ createApp({
       login,
       logout,
       currentView,
-      pinnedArticle, togglePin, pinBusy,
+      pinnedArticles, changePosition, positionNotice, pinBusy, focusMode, wordCount,
       links, linkForm, linkBusy, linkError, openLinks, resetLink, editLink, saveLink, deleteLink,
       articles,
       categories,
