@@ -276,7 +276,11 @@ app.get('/api/articles/public', (req, res) => {
 
 // Public categories for menu (visible only, ordered)
 app.get('/api/categories/public', (req, res) => {
-  const categories = db.prepare('SELECT id, name, slug FROM categories WHERE visible = 1 ORDER BY position ASC, id ASC').all();
+  const categories = db.prepare(`
+    SELECT c.id, c.name, c.slug FROM categories c
+    WHERE c.visible = 1 AND c.id IN (SELECT category_id FROM articles)
+    ORDER BY c.position, c.id
+  `).all();
   res.json(categories);
 });
 
@@ -420,28 +424,66 @@ app.delete('/api/articles/:id', requireAuth, (req, res) => {
 
 // Get all categories
 app.get('/api/categories', requireAuth, (req, res) => {
-  const categories = db.prepare('SELECT * FROM categories ORDER BY position ASC, id ASC').all();
+  const categories = db.prepare(`
+    SELECT c.*, COUNT(a.id) AS articleCount FROM categories c
+    LEFT JOIN articles a ON a.category_id = c.id
+    GROUP BY c.id ORDER BY c.position, c.id
+  `).all();
   res.json(categories);
 });
 
+// Normalize gaps and tied positions from older installations on the first move.
+const moveCategory = db.transaction((id, position) => {
+  const rows = db.prepare('SELECT id, position FROM categories ORDER BY position, id').all();
+  const index = rows.findIndex(row => row.id === id);
+  if (index < 0 || !Number.isInteger(position) || position < 1 || position > rows.length) return false;
+  const [moved] = rows.splice(index, 1);
+  rows.splice(position - 1, 0, moved);
+  const update = db.prepare('UPDATE categories SET position = ? WHERE id = ?');
+  rows.forEach((row, i) => {
+    if (row.position !== i) update.run(i, row.id);
+  });
+  return true;
+});
+
+app.put('/api/categories/:id/position', requireAuth, (req, res) => {
+  if (!moveCategory(Number(req.params.id), req.body?.position)) {
+    return res.status(400).json({ error: 'Categoría o posición no válida.' });
+  }
+  res.sendStatus(204);
+});
+
+function categoryFields(body, existing) {
+  const name = typeof body?.name === 'string' ? body.name.trim() : '';
+  const slug = existing?.name === name ? existing.slug : name.normalize('NFKD').toLowerCase()
+    .replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  if (!slug) return { error: 'Escribe un nombre con letras o números.' };
+  if (db.prepare('SELECT 1 FROM categories WHERE slug = ? AND id != ?').get(slug, existing?.id ?? -1)) {
+    return { error: 'Ya existe una categoría con esa dirección. Elige otro nombre.' };
+  }
+  const visible = body.visible ?? existing?.visible ?? 1;
+  return { name, slug, visible: visible ? 1 : 0 };
+}
+
 // Create category
 app.post('/api/categories', requireAuth, (req, res) => {
-  const { name } = req.body;
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const { name, slug, visible, error } = categoryFields(req.body);
+  if (error) return res.status(400).json({ error });
   const nextPosition = db.prepare('SELECT COALESCE(MAX(position), 0) + 1 as pos FROM categories').get().pos;
   
-  const result = db.prepare('INSERT INTO categories (name, slug, visible, position) VALUES (?, ?, 1, ?)').run(name, slug, nextPosition);
+  const result = db.prepare('INSERT INTO categories (name, slug, visible, position) VALUES (?, ?, ?, ?)').run(name, slug, visible, nextPosition);
   const category = db.prepare('SELECT * FROM categories WHERE id = ?').get(result.lastInsertRowid);
   res.status(201).json(category);
 });
 
 // Update category
 app.put('/api/categories/:id', requireAuth, (req, res) => {
-  const { name, visible, position } = req.body;
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  
-  db.prepare('UPDATE categories SET name = ?, slug = ?, visible = ?, position = ? WHERE id = ?')
-    .run(name, slug, visible !== undefined ? (visible ? 1 : 0) : 1, position !== undefined ? position : 0, req.params.id);
+  const existing = db.prepare('SELECT * FROM categories WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Categoría no encontrada.' });
+  const { name, slug, visible, error } = categoryFields(req.body, existing);
+  if (error) return res.status(400).json({ error });
+  db.prepare('UPDATE categories SET name = ?, slug = ?, visible = ? WHERE id = ?')
+    .run(name, slug, visible, existing.id);
   const category = db.prepare('SELECT * FROM categories WHERE id = ?').get(req.params.id);
   res.json(category);
 });

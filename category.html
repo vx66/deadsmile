@@ -74,7 +74,7 @@ const { createApp, ref, onMounted } = Vue;
 createApp({
   components: { FeaturedCard },
   setup() {
-    const currentCat = ref(window.location.pathname.split('/').filter(Boolean).pop() || '');
+    const currentCat = ref(decodeURIComponent(window.location.pathname.split('/').filter(Boolean).pop() || ''));
     const menuCategories = ref([]);
     const categoryName = ref('');
     const articles = ref([]);

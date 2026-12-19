@@ -144,20 +144,26 @@
         <div v-if="currentView === 'categories'" class="view">
           <div class="view-header">
             <h1>CATEGORIES</h1>
-            <button @click="openCategoryModal()" class="btn-primary">+ NEW</button>
+            <button @click="openCategoryModal()" class="btn-primary" :disabled="categoryBusy">+ NUEVA</button>
           </div>
 
-          <div class="categories-list">
-            <div v-for="category in categories" :key="category.id" class="category-item">
+          <p class="category-help">Usa las flechas o escribe la posición y pulsa Enter. El orden se guarda automáticamente. Las categorías vacías aparecen en el menú al publicar su primer artículo.</p>
+          <div class="categories-list menu-categories" :aria-busy="categoryBusy">
+            <div v-for="(category, index) in categories" :key="category.id" class="category-item">
+              <div class="category-order">
+                <button class="btn-edit" :aria-label="'Subir ' + category.name" :disabled="categoryBusy || index === 0" @click="moveCategory(category, index)">↑</button>
+                <input type="number" min="1" :max="categories.length" :value="index + 1" :aria-label="'Posición de ' + category.name" :disabled="categoryBusy" @keydown.enter.prevent="$event.target.blur()" @change="moveCategory(category, $event.target.valueAsNumber, $event.target)">
+                <button class="btn-edit" :aria-label="'Bajar ' + category.name" :disabled="categoryBusy || index === categories.length - 1" @click="moveCategory(category, index + 2)">↓</button>
+              </div>
               <div class="category-info">
                 <h3>{{ category.name }}</h3>
-                <span class="category-slug">{{ category.slug }} · {{ category.visible ? 'VISIBLE' : 'HIDDEN' }}</span>
+                <span class="category-slug">{{ category.articleCount }} {{ category.articleCount === 1 ? 'artículo' : 'artículos' }} · {{ !category.visible ? 'Oculta' : category.articleCount ? 'En el menú' : 'Pendiente de contenido' }}</span>
               </div>
               <div class="category-actions">
-                <button @click="toggleCategoryVis(category)" class="btn-edit">{{ category.visible ? 'HIDE' : 'SHOW' }}</button>
-                <a :href="'/category/' + category.slug" target="_blank" class="btn-view">VIEW</a>
-                <button @click="editCategory(category)" class="btn-edit">EDIT</button>
-                <button @click="deleteCategory(category.id)" class="btn-delete">DEL</button>
+                <button @click="toggleCategoryVis(category)" class="btn-edit" :disabled="categoryBusy">{{ category.visible ? 'OCULTAR' : 'MOSTRAR' }}</button>
+                <a :href="'/category/' + category.slug" target="_blank" class="btn-view">VER</a>
+                <button @click="editCategory(category)" class="btn-edit" :disabled="categoryBusy">EDITAR</button>
+                <button @click="deleteCategory(category.id)" class="btn-delete" :disabled="categoryBusy || category.articleCount > 0" :title="category.articleCount ? 'Reasigna primero los artículos de esta categoría' : 'Eliminar categoría'">ELIMINAR</button>
               </div>
             </div>
             <div v-if="categories.length === 0" class="empty-state">No categories found.</div>
@@ -296,23 +302,22 @@
     <div v-if="showCategoryModal" class="modal" @click.self="closeCategoryModal">
       <div class="modal-content modal-small">
         <div class="modal-header">
-          <h2>{{ editingCategory ? 'EDIT CATEGORY' : 'NEW CATEGORY' }}</h2>
+          <h2>{{ editingCategory ? 'EDITAR CATEGORÍA' : 'NUEVA CATEGORÍA' }}</h2>
           <button @click="closeCategoryModal" class="btn-close">×</button>
         </div>
         <form @submit.prevent="saveCategory" class="modal-form">
           <div class="form-group">
-            <label>NAME</label>
-            <input v-model="categoryForm.name" type="text" required>
+            <label for="category-name">NOMBRE</label>
+            <input id="category-name" v-model.trim="categoryForm.name" type="text" required>
           </div>
           <div class="form-group">
-            <label>VISIBLE IN MENU</label>
             <label class="checkbox-label">
-              <input type="checkbox" v-model="categoryForm.visible"> Show this section in the menu
+              <input type="checkbox" v-model="categoryForm.visible"> Mostrar en el menú cuando tenga artículos
             </label>
           </div>
           <div class="form-actions">
-            <button type="button" @click="closeCategoryModal" class="btn-cancel">CANCEL</button>
-            <button type="submit" class="btn-save">SAVE</button>
+            <button type="button" @click="closeCategoryModal" class="btn-cancel">Cancelar</button>
+            <button type="submit" class="btn-save" :disabled="categoryBusy">Guardar</button>
           </div>
         </form>
       </div>

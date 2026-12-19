@@ -330,6 +330,7 @@ createApp({
         return;
       } finally { saving.value = false; }
       fetchArticles();
+      fetchCategories();
     };
 
     const editArticle = (article) => {
@@ -340,10 +341,40 @@ createApp({
       if (confirm('Delete this article?')) {
         await fetch(`/api/articles/${id}`, { method: 'DELETE' });
         fetchArticles();
+        fetchCategories();
       }
     };
 
     // Category CRUD
+    const categoryBusy = ref(false);
+    const updateCategories = async (suffix, method, data) => {
+      if (categoryBusy.value) return false;
+      categoryBusy.value = true;
+      try {
+        const response = await fetch('/api/categories' + suffix, {
+          method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+        });
+        if (!response.ok) {
+          alert((await response.json()).error || 'No se pudo guardar la categoría.');
+          return false;
+        }
+        await fetchCategories();
+        return true;
+      } catch {
+        alert('No se pudo confirmar el cambio. Recarga la página para comprobarlo.');
+        return false;
+      } finally { categoryBusy.value = false; }
+    };
+
+    const moveCategory = (category, position, input) => {
+      const current = categories.value.indexOf(category) + 1;
+      if (input) input.value = current;
+      if (!Number.isInteger(position) || position < 1 || position > categories.value.length) {
+        return alert(`Elige una posición entre 1 y ${categories.value.length}.`);
+      }
+      if (position !== current) return updateCategories(`/${category.id}/position`, 'PUT', { position });
+    };
+
     const openCategoryModal = (category = null) => {
       editingCategory.value = category;
       if (category) {
@@ -360,32 +391,15 @@ createApp({
     };
 
     const saveCategory = async () => {
-      const url = editingCategory.value
-        ? `/api/categories/${editingCategory.value.id}`
-        : '/api/categories';
-      
-      const method = editingCategory.value ? 'PUT' : 'POST';
-
-      await fetch(url, {
-        method: method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: categoryForm.value.name,
-          visible: categoryForm.value.visible ? 1 : 0
-        })
-      });
-
-      closeCategoryModal();
-      fetchCategories();
+      const id = editingCategory.value?.id;
+      if (await updateCategories(id ? `/${id}` : '', id ? 'PUT' : 'POST', categoryForm.value)) {
+        closeCategoryModal();
+        if (id) fetchArticles();
+      }
     };
 
     const toggleCategoryVis = async (category) => {
-      await fetch(`/api/categories/${category.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: category.name, visible: category.visible ? 0 : 1 })
-      });
-      fetchCategories();
+      await updateCategories(`/${category.id}`, 'PUT', { name: category.name, visible: !category.visible });
     };
 
     const editCategory = (category) => {
@@ -393,9 +407,8 @@ createApp({
     };
 
     const deleteCategory = async (id) => {
-      if (confirm('Delete this category?')) {
-        await fetch(`/api/categories/${id}`, { method: 'DELETE' });
-        fetchCategories();
+      if (confirm('¿Eliminar esta categoría?')) {
+        await updateCategories(`/${id}`, 'DELETE');
       }
     };
 
@@ -550,7 +563,7 @@ createApp({
       saveCategory,
       editCategory,
       deleteCategory,
-      toggleCategoryVis
+      toggleCategoryVis, categoryBusy, moveCategory
     };
   }
 }).mount('#app');

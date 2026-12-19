@@ -234,6 +234,16 @@ html, body {
 }
 
 /* Categories List */
+.category-help { margin-bottom: 20px; color: #bbb; font-size: 13px; }
+.menu-categories .category-item { gap: 14px; flex-wrap: wrap; padding: 14px; }
+.menu-categories .category-info { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.menu-categories .category-slug { color: #aaa; font-size: 12px; }
+.menu-categories .category-actions { flex-wrap: wrap; gap: 6px; }
+.menu-categories button:disabled { opacity: .4; cursor: not-allowed; }
+.category-order { display: flex; gap: 4px; }
+.category-order button { font-size: 17px; color: #fff; }
+.category-order input { width: 66px; background: #111; color: #fff; border: 1px solid #444; text-align: center; font: inherit; }
+.modal-small .form-group .checkbox-label { color: #ccc; display: flex; letter-spacing: normal; }
 .categories-list {
   display: flex;
   flex-direction: column;

@@ -38,6 +38,7 @@ test('isolated admin, public routes, uploads and restart guard', async t => {
     assert.equal((await get(route)).status, 404, route);
   }
   assert.equal((await get('/api/uploads')).status, 401);
+  assert.equal((await get('/api/categories/1/position', {method:'PUT'})).status, 401);
   const pin = (id, pinned) => get(`/api/articles/${id}/pin`, { method: 'PUT',
     headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ pinned }) });
   assert.equal((await pin(1, true)).status, 401);
@@ -129,6 +130,30 @@ test('isolated admin, public routes, uploads and restart guard', async t => {
   assert.equal((await publicList()).length, 4);
   assert.equal((await publicList('?category=articles'))[0].pinned, true);
   assert.equal((await publicList('?category=blog')).length, 0);
+  const menuIds = async () => (await (await fetch(url + '/api/categories/public')).json()).map(c => c.id);
+  const changeCategory = (suffix, data) => get('/api/categories' + suffix, {
+    method: suffix ? 'PUT' : 'POST', headers: {...headers, 'Content-Type':'application/json'}, body: JSON.stringify(data)
+  });
+  assert.deepEqual(await menuIds(), [1]);
+  const added = await (await changeCategory('', {name:'Pruebas', visible:false})).json();
+  assert.equal(added.visible, 0);
+  assert.equal((await changeCategory(`/${added.id}/position`, {position:1})).status, 204);
+  const adminCategories = await (await get('/api/categories')).json();
+  assert.equal(adminCategories[0].id, added.id);
+  assert.equal(adminCategories[0].articleCount, 0);
+  assert.equal(adminCategories[1].articleCount, 1);
+  const extra = new FormData();
+  extra.append('title', 'Test category visibility');
+  extra.append('category_id', String(added.id));
+  const entry = await (await get('/api/articles', {method:'POST', body:extra})).json();
+  assert.deepEqual(await menuIds(), [1]);
+  await changeCategory(`/${added.id}`, {name:'Pruebas', visible:true});
+  assert.deepEqual(await menuIds(), [added.id, 1]);
+  await changeCategory('/1/position', {position:1});
+  await changeCategory(`/${added.id}`, {name:'Pruebas nuevas'});
+  assert.deepEqual(await menuIds(), [1, added.id]);
+  await get(`/api/articles/${entry.id}`, {method:'DELETE'});
+  assert.deepEqual(await menuIds(), [1]);
   featuredForm.set('pinPosition', '1');
   assert.equal((await get(`/api/articles/${featured.id}`, {method:'PUT', body:featuredForm})).status, 200);
   assert.deepEqual(await slots(), [[featured.id, 1], [1, 2], [3, 3]]);
